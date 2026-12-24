@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">우리집 라디오</string>
+    <string name="app_title">우리집 라디오</string>
+    <string name="app_subtitle">가족끼리 듣는 우리 동네 라디오</string>
+
+    <string name="now_playing_label">지금 듣는 방송</string>
+    <string name="channel_meta">%1$s · %2$s</string>
+
+    <string name="status_idle">듣기 버튼을 눌러 주세요</string>
+    <string name="status_loading">방송에 연결하고 있어요…</string>
+    <string name="status_playing">지금 듣는 중</string>
+    <string name="status_paused">잠시 멈췄어요</string>
+
+    <string name="action_listen">듣기</string>
+    <string name="action_resume">계속 듣기</string>
+    <string name="action_pause">멈추기</string>
+    <string name="action_loading">연결 중…</string>
+    <string name="action_retry">다시 시도</string>
+
+    <string name="sleep_timer_title">취침 예약</string>
+    <string name="sleep_timer_off">끄기</string>
+    <string name="sleep_timer_30">30분</string>
+    <string name="sleep_timer_60">60분</string>
+    <string name="sleep_timer_remaining">남은 시간 %1$d분</string>
+
+    <string name="channel_section_title">방송 선택</string>
+    <string name="channel_section_hint">듣고 싶은 방송을 누르면 바로 재생돼요</string>
+
+    <string name="footer_note">광고 없음 · 로그인 없음 · 오디오 전용(데이터 적음)</string>
+
+    <string name="error_no_network">인터넷 연결을 확인해 주세요.\n와이파이나 데이터가 켜져 있는지 봐 주세요.</string>
+    <string name="error_cannot_connect">지금은 방송에 연결할 수 없어요.\n잠시 뒤 다시 시도해 주세요.</string>
+    <string name="error_playback">방송을 재생할 수 없어요.\n잠시 뒤 다시 시도해 주세요.</string>
+    <string name="error_stream_ended">방송 연결이 끊겼어요.\n다시 시도해 주세요.</string>
+
+    <string name="notification_channel_name">라디오 재생</string>
+</resources>
