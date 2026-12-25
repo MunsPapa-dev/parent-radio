@@ -189,8 +189,8 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
             val uri = FileProvider.getUriForFile(app, "${app.packageName}.fileprovider", file)
             val intent = Intent(Intent.ACTION_VIEW)
                 .setDataAndType(uri, "application/vnd.android.package-archive")
-                .setClipData(ClipData.newRawUri("update.apk", uri))
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            intent.clipData = ClipData.newRawUri("update.apk", uri)
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             app.startActivity(intent)
             _uiState.update {
                 it.copy(

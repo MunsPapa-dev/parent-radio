@@ -398,7 +398,7 @@ class TrotViewModel(application: Application) : AndroidViewModel(application) {
                 extractor.extract(temp, library.musicDir) { done, total ->
                     val percent = if (total > 0) (done * 100 / total).coerceIn(0, 100) else null
                     _downloadState.update {
-                        it.copy(progressPercent = percent, statusText = "압축 푸는 중... $done/$total곡")
+                        it.copy(progressPercent = percent, statusText = "압축 푸는 중... ${done}/${total}곡")
                     }
                 }
             }
@@ -448,7 +448,7 @@ class TrotViewModel(application: Application) : AndroidViewModel(application) {
                     extractor.extract(temp, library.musicDir) { done, total ->
                         val percent = if (total > 0) (done * 100 / total).coerceIn(0, 100) else null
                         _downloadState.update {
-                            it.copy(progressPercent = percent, statusText = "압축 푸는 중... $done/$total곡")
+                            it.copy(progressPercent = percent, statusText = "압축 푸는 중... ${done}/${total}곡")
                         }
                     }
                 }
