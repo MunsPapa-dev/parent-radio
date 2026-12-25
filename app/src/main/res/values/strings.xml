@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">우리집 라디오</string>
     <string name="app_title">우리집 라디오</string>
-    <string name="app_subtitle">가족끼리 듣는 우리 동네 라디오</string>
+    <string name="app_subtitle">가족끼리 듣는 라디오</string>
 
     <string name="now_playing_label">지금 듣는 방송</string>
     <string name="channel_meta">%1$s · %2$s</string>
@@ -33,6 +33,7 @@
     <string name="error_cannot_connect">지금은 방송에 연결할 수 없어요.\n잠시 뒤 다시 시도해 주세요.</string>
     <string name="error_playback">방송을 재생할 수 없어요.\n잠시 뒤 다시 시도해 주세요.</string>
     <string name="error_stream_ended">방송 연결이 끊겼어요.\n다시 시도해 주세요.</string>
+    <string name="error_trot_playback">노래를 재생할 수 없어요.\n파일이 지워지지 않았는지 확인한 뒤 다시 시도해 주세요.</string>
 
     <string name="notification_channel_name">라디오 재생</string>
 </resources>

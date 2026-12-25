@@ -14,11 +14,15 @@ import androidx.activity.viewModels
 import androidx.core.content.ContextCompat
 import com.moonyeonsig.parentsradio.ui.RadioScreen
 import com.moonyeonsig.parentsradio.ui.RadioViewModel
+import com.moonyeonsig.parentsradio.ui.TrotViewModel
+import com.moonyeonsig.parentsradio.ui.UpdateViewModel
 import com.moonyeonsig.parentsradio.ui.theme.ParentsRadioTheme
 
 class MainActivity : ComponentActivity() {
 
     private val viewModel: RadioViewModel by viewModels()
+    private val trotViewModel: TrotViewModel by viewModels()
+    private val updateViewModel: UpdateViewModel by viewModels()
 
     private val notificationPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -37,9 +41,19 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             ParentsRadioTheme {
-                RadioScreen(viewModel = viewModel)
+                RadioScreen(
+                    viewModel = viewModel,
+                    trotViewModel = trotViewModel,
+                    updateViewModel = updateViewModel
+                )
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // '알 수 없는 앱 설치' 설정 화면에서 돌아왔을 때 권한 상태를 다시 확인한다.
+        updateViewModel.refreshPermissionState()
     }
 
     /** Android 13 이상에서는 잠금 화면·알림창 조작을 위해 알림 권한을 한 번 여쭙는다. */

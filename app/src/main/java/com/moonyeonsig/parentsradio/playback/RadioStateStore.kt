@@ -23,6 +23,12 @@ enum class PlaybackStatus {
     ERROR
 }
 
+/** 지금 플레이어에 담겨 있는 내용: 라디오 방송인지, 저장된 노래(트로트)인지 */
+enum class PlaybackMode {
+    RADIO,
+    TROT
+}
+
 /**
  * 화면이 구독하는 라디오 상태.
  *
@@ -31,13 +37,31 @@ enum class PlaybackStatus {
  * @param errorMessage ERROR 일 때 화면에 보여 줄 한국어 안내
  * @param sleepTimerMinutes 선택한 취침 예약 (0 = 끄기, 30, 60)
  * @param sleepTimerRemainingSeconds 취침 예약까지 남은 시간(초)
+ * @param mode 지금 플레이어가 라디오 방송을 재생 중인지, 저장된 노래를 재생 중인지
+ * @param currentSongId 지금 듣는 노래(트로트)의 ID (파일 경로)
+ * @param currentSongTitle 지금 듣는 노래 제목
+ * @param currentSongArtist 지금 듣는 노래 가수
+ * @param positionMs 지금 듣는 노래의 재생 위치(밀리초)
+ * @param durationMs 지금 듣는 노래의 전체 길이(밀리초, 아직 모르면 0)
+ * @param queueSize 노래 재생 목록의 전체 곡 수
+ * @param queueIndex 재생 목록에서 지금 듣는 곡의 순번 (0부터)
+ * @param shuffleEnabled 랜덤 재생으로 시작했는지 여부
  */
 data class RadioUiState(
     val currentChannelId: String? = null,
     val status: PlaybackStatus = PlaybackStatus.IDLE,
     val errorMessage: String? = null,
     val sleepTimerMinutes: Int = 0,
-    val sleepTimerRemainingSeconds: Int = 0
+    val sleepTimerRemainingSeconds: Int = 0,
+    val mode: PlaybackMode = PlaybackMode.RADIO,
+    val currentSongId: String? = null,
+    val currentSongTitle: String? = null,
+    val currentSongArtist: String? = null,
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val queueSize: Int = 0,
+    val queueIndex: Int = 0,
+    val shuffleEnabled: Boolean = false
 )
 
 /**

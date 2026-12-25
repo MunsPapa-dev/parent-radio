@@ -27,6 +27,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,12 +38,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.moonyeonsig.parentsradio.R
 import com.moonyeonsig.parentsradio.data.RadioChannel
 import com.moonyeonsig.parentsradio.data.RadioChannels
+import com.moonyeonsig.parentsradio.playback.PlaybackMode
 import com.moonyeonsig.parentsradio.playback.PlaybackStatus
 import com.moonyeonsig.parentsradio.playback.RadioUiState
 import com.moonyeonsig.parentsradio.ui.theme.RadioBlueDark
@@ -48,27 +53,21 @@ import com.moonyeonsig.parentsradio.ui.theme.RadioSuccessGreen
 
 /** 서비스 상태를 구독해서 화면에 그려 주는 진입점 */
 @Composable
-fun RadioScreen(viewModel: RadioViewModel) {
-    val state by viewModel.uiState.collectAsStateWithLifecycle()
-    RadioScreenContent(
-        state = state,
-        onPlayPauseClick = viewModel::onPlayPauseClick,
-        onRetryClick = viewModel::onRetryClick,
-        onChannelSelected = viewModel::onChannelSelected,
-        onSleepTimerSelected = viewModel::onSleepTimerSelected
-    )
-}
-
-/** 상태를 인자로 받는 순수 화면 (미리보기·테스트에 쓰기 쉽게 분리) */
-@Composable
-fun RadioScreenContent(
-    state: RadioUiState,
-    onPlayPauseClick: () -> Unit,
-    onRetryClick: () -> Unit,
-    onChannelSelected: (String) -> Unit,
-    onSleepTimerSelected: (Int) -> Unit
+fun RadioScreen(
+    viewModel: RadioViewModel,
+    trotViewModel: TrotViewModel,
+    updateViewModel: UpdateViewModel
 ) {
-    val currentChannel = RadioChannels.findById(state.currentChannelId) ?: RadioChannels.defaultChannel
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val songs by trotViewModel.songs.collectAsStateWithLifecycle()
+    val libraryInfo by trotViewModel.libraryInfo.collectAsStateWithLifecycle()
+    val searchQuery by trotViewModel.searchQuery.collectAsStateWithLifecycle()
+    val artistFilter by trotViewModel.artistFilter.collectAsStateWithLifecycle()
+    val downloadState by trotViewModel.downloadState.collectAsStateWithLifecycle()
+    val updateState by updateViewModel.uiState.collectAsStateWithLifecycle()
+
+    var tabIndex by rememberSaveable { mutableStateOf(0) }
+    val currentTab = if (tabIndex == 0) AppTab.RADIO else AppTab.TROT
 
     Box(
         modifier = Modifier
@@ -79,68 +78,276 @@ fun RadioScreenContent(
             modifier = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            AppHeader()
-
-            NowPlayingCard(
-                channel = currentChannel,
-                state = state,
-                onPlayPauseClick = onPlayPauseClick,
-                onRetryClick = onRetryClick
+            AppHeader(
+                isChecking = updateState.checking,
+                onUpdateClick = updateViewModel::checkForUpdate
             )
 
-            SleepTimerCard(
-                state = state,
-                onSleepTimerSelected = onSleepTimerSelected
+            TabSwitcher(
+                selected = currentTab,
+                onSelect = { newTab ->
+                    tabIndex = if (newTab == AppTab.RADIO) 0 else 1
+                    if (newTab == AppTab.TROT) trotViewModel.refreshLibrary()
+                }
             )
 
-            ChannelSection(
-                currentChannelId = currentChannel.id,
-                status = state.status,
-                onChannelSelected = onChannelSelected
-            )
+            if (currentTab == AppTab.RADIO) {
+                RadioTabContent(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    state = state,
+                    onPlayPauseClick = viewModel::onPlayPauseClick,
+                    onRetryClick = viewModel::onRetryClick,
+                    onChannelSelected = viewModel::onChannelSelected,
+                    onSleepTimerSelected = viewModel::onSleepTimerSelected
+                )
+            } else {
+                TrotTabContent(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    playback = state,
+                    songs = songs,
+                    libraryInfo = libraryInfo,
+                    query = searchQuery,
+                    artistFilter = artistFilter,
+                    onQueryChange = trotViewModel::onSearchQueryChange,
+                    onArtistFilterChange = trotViewModel::onArtistFilterChange,
+                    onPlayAll = trotViewModel::onPlayAll,
+                    onShufflePlay = trotViewModel::onShufflePlay,
+                    onSongClick = trotViewModel::onSongClick,
+                    onPlayPause = trotViewModel::onTrotPlayPause,
+                    onPrevious = trotViewModel::onTrotPrevious,
+                    onNext = trotViewModel::onTrotNext,
+                    onOpenDownload = trotViewModel::openDownloadDialog,
+                    onSleepTimerSelected = viewModel::onSleepTimerSelected
+                )
+            }
+        }
 
-            Text(
-                text = stringResource(R.string.footer_note),
-                fontSize = 15.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 8.dp)
+        if (downloadState.visible) {
+            MusicDownloadDialog(
+                state = downloadState,
+                libraryInfo = libraryInfo,
+                onDismiss = trotViewModel::closeDownloadDialog,
+                onAddPack = trotViewModel::addPack,
+                onUpdatePack = trotViewModel::updatePack,
+                onDeletePack = trotViewModel::deletePack,
+                onDownloadPack = trotViewModel::downloadPack,
+                onDownloadAll = trotViewModel::downloadAllPacks,
+                onImportZip = trotViewModel::importZip,
+                onDeleteAllSongs = trotViewModel::deleteAllSongs,
+                onClearMessages = trotViewModel::clearDownloadMessages
+            )
+        }
+
+        if (updateState.visible) {
+            UpdateDialog(
+                state = updateState,
+                onDismiss = updateViewModel::dismiss,
+                onDownload = updateViewModel::downloadUpdate,
+                onInstall = updateViewModel::startInstall,
+                onOpenSettings = updateViewModel::openInstallPermissionSettings
             )
         }
     }
 }
 
+/** 위쪽 머리글: 앱 이름 + `업데이트 확인` 버튼 */
 @Composable
-private fun AppHeader() {
+private fun AppHeader(isChecking: Boolean, onUpdateClick: () -> Unit) {
     Row(
+        modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Icon(
             painter = painterResource(id = R.drawable.ic_radio),
             contentDescription = null,
             tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(38.dp)
+            modifier = Modifier.size(30.dp)
         )
-        Column {
+        Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = stringResource(R.string.app_title),
-                fontSize = 28.sp,
+                fontSize = 22.sp,
                 fontWeight = FontWeight.ExtraBold,
-                color = MaterialTheme.colorScheme.onBackground
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = stringResource(R.string.app_subtitle),
-                fontSize = 15.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
+        val shape = RoundedCornerShape(16.dp)
+        Row(
+            modifier = Modifier
+                .heightIn(min = 48.dp)
+                .clip(shape)
+                .background(MaterialTheme.colorScheme.surface)
+                .border(2.dp, MaterialTheme.colorScheme.outline, shape)
+                .clickable(enabled = !isChecking, role = Role.Button, onClick = onUpdateClick)
+                .padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            if (isChecking) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    strokeWidth = 2.dp,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            } else {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_update),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Text(
+                text = "업데이트 확인",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+/** 큰 탭 버튼: 라디오 | 트로트 */
+@Composable
+private fun TabSwitcher(selected: AppTab, onSelect: (AppTab) -> Unit) {
+    val shape = RoundedCornerShape(22.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .padding(5.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        TabButton(
+            label = "라디오",
+            iconRes = R.drawable.ic_radio,
+            selected = selected == AppTab.RADIO,
+            onClick = { onSelect(AppTab.RADIO) },
+            modifier = Modifier.weight(1f)
+        )
+        TabButton(
+            label = "트로트",
+            iconRes = R.drawable.ic_music_note,
+            selected = selected == AppTab.TROT,
+            onClick = { onSelect(AppTab.TROT) },
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+@Composable
+private fun TabButton(
+    label: String,
+    iconRes: Int,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val shape = RoundedCornerShape(18.dp)
+    val containerColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface
+    val contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+    val borderModifier = if (selected) {
+        Modifier
+    } else {
+        Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+    }
+    Row(
+        modifier = modifier
+            .heightIn(min = 62.dp)
+            .clip(shape)
+            .background(containerColor)
+            .then(borderModifier)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 8.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            painter = painterResource(id = iconRes),
+            contentDescription = null,
+            tint = contentColor,
+            modifier = Modifier.size(28.dp)
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = label,
+            fontSize = 23.sp,
+            fontWeight = FontWeight.ExtraBold,
+            color = contentColor,
+            maxLines = 1
+        )
+    }
+}
+
+/** 라디오 탭 내용 (기존 v1.0.0 화면 그대로) */
+@Composable
+private fun RadioTabContent(
+    modifier: Modifier = Modifier,
+    state: RadioUiState,
+    onPlayPauseClick: () -> Unit,
+    onRetryClick: () -> Unit,
+    onChannelSelected: (String) -> Unit,
+    onSleepTimerSelected: (Int) -> Unit
+) {
+    val currentChannel = RadioChannels.findById(state.currentChannelId) ?: RadioChannels.defaultChannel
+    val isRadio = state.mode == PlaybackMode.RADIO
+    val radioState = if (isRadio) {
+        state
+    } else {
+        state.copy(status = PlaybackStatus.IDLE, errorMessage = null)
+    }
+
+    Column(
+        modifier = modifier
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        NowPlayingCard(
+            channel = currentChannel,
+            state = radioState,
+            onPlayPauseClick = onPlayPauseClick,
+            onRetryClick = onRetryClick
+        )
+
+        SleepTimerCard(
+            state = state,
+            onSleepTimerSelected = onSleepTimerSelected
+        )
+
+        ChannelSection(
+            currentChannelId = currentChannel.id,
+            status = radioState.status,
+            onChannelSelected = onChannelSelected
+        )
+
+        Text(
+            text = stringResource(R.string.footer_note),
+            fontSize = 15.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 8.dp)
+        )
     }
 }
 
@@ -373,8 +580,9 @@ private fun BigActionButton(
     }
 }
 
+/** 취침 예약 카드 (라디오 탭과 트로트 탭에서 함께 쓴다) */
 @Composable
-private fun SleepTimerCard(
+internal fun SleepTimerCard(
     state: RadioUiState,
     onSleepTimerSelected: (Int) -> Unit
 ) {

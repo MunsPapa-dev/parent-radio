@@ -5,6 +5,7 @@ import android.content.Intent
 import androidx.lifecycle.AndroidViewModel
 import com.moonyeonsig.parentsradio.data.LastChannelStore
 import com.moonyeonsig.parentsradio.data.RadioChannels
+import com.moonyeonsig.parentsradio.playback.PlaybackMode
 import com.moonyeonsig.parentsradio.playback.PlaybackStatus
 import com.moonyeonsig.parentsradio.playback.RadioPlaybackService
 import com.moonyeonsig.parentsradio.playback.RadioStateStore
@@ -33,6 +34,13 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
     /** 큰 재생/멈춤 버튼 */
     fun onPlayPauseClick() {
         val state = RadioStateStore.state.value
+
+        // 지금 노래(트로트)를 듣고 있었다면 라디오 듣기 버튼은 선택된 채널 방송을 새로 튼다.
+        if (state.mode != PlaybackMode.RADIO) {
+            playChannel(state.currentChannelId ?: RadioChannels.defaultChannel.id)
+            return
+        }
+
         when (state.status) {
             PlaybackStatus.PLAYING, PlaybackStatus.LOADING ->
                 sendAction(RadioPlaybackService.ACTION_PAUSE)
@@ -47,7 +55,9 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
 
     /** 오류 화면의 "다시 시도" 버튼 */
     fun onRetryClick() {
-        val channelId = RadioStateStore.state.value.currentChannelId
+        val state = RadioStateStore.state.value
+        if (state.mode != PlaybackMode.RADIO) return
+        val channelId = state.currentChannelId
             ?: RadioChannels.defaultChannel.id
         playChannel(channelId)
     }
@@ -55,7 +65,8 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
     /** 채널 타일을 눌렀을 때 */
     fun onChannelSelected(channelId: String) {
         val state = RadioStateStore.state.value
-        val alreadyActive = state.currentChannelId == channelId &&
+        val alreadyActive = state.mode == PlaybackMode.RADIO &&
+            state.currentChannelId == channelId &&
             (state.status == PlaybackStatus.PLAYING || state.status == PlaybackStatus.LOADING)
         if (alreadyActive) return
         playChannel(channelId)
