@@ -169,6 +169,8 @@ class RadioPlaybackService : MediaSessionService() {
                 ACTION_TROT_NEXT -> skipToNext()
                 ACTION_TROT_PREVIOUS -> skipToPrevious()
                 ACTION_TROT_SEEK -> seekTrotTo(intent.getLongExtra(EXTRA_POSITION_MS, 0L))
+                ACTION_TROT_SET_REPEAT_ONE -> setTrotRepeatOne(intent.getBooleanExtra(EXTRA_REPEAT_ONE, false))
+                ACTION_TROT_REMOVE_SONG -> intent.getStringExtra(EXTRA_SONG_ID)?.let { removeTrotSong(it) }
             }
         }
         return super.onStartCommand(intent, flags, startId)
@@ -227,7 +229,8 @@ class RadioPlaybackService : MediaSessionService() {
                 durationMs = 0L,
                 queueSize = 0,
                 queueIndex = 0,
-                shuffleEnabled = false
+                shuffleEnabled = false,
+                repeatOne = false
             )
         }
 
@@ -235,6 +238,8 @@ class RadioPlaybackService : MediaSessionService() {
         exoPlayer.pause()
         exoPlayer.stop()
         exoPlayer.clearMediaItems()
+        // 라디오는 실시간 방송이므로 1곡 반복재생을 끈다.
+        exoPlayer.repeatMode = Player.REPEAT_MODE_OFF
 
         resolveJob = serviceScope.launch {
             try {
@@ -336,7 +341,8 @@ class RadioPlaybackService : MediaSessionService() {
         val artists = intent.getStringArrayListExtra(EXTRA_TROT_ARTISTS) ?: arrayListOf()
         val startIndex = intent.getIntExtra(EXTRA_TROT_INDEX, 0)
         val shuffle = intent.getBooleanExtra(EXTRA_TROT_SHUFFLE, false)
-        playTrot(ids, titles, artists, startIndex, shuffle)
+        val repeatOne = intent.getBooleanExtra(EXTRA_TROT_REPEAT_ONE, false)
+        playTrot(ids, titles, artists, startIndex, shuffle, repeatOne)
     }
 
     private fun playTrot(
@@ -344,7 +350,8 @@ class RadioPlaybackService : MediaSessionService() {
         titles: ArrayList<String>,
         artists: ArrayList<String>,
         startIndex: Int,
-        shuffle: Boolean
+        shuffle: Boolean,
+        repeatOne: Boolean
     ) {
         val exoPlayer = player ?: return
         val count = ids.size
@@ -379,6 +386,8 @@ class RadioPlaybackService : MediaSessionService() {
         exoPlayer.pause()
         exoPlayer.stop()
         exoPlayer.clearMediaItems()
+        // 1곡 반복재생이면 이 노래만 계속 되풀이하고, 아니면 목록 순서대로 이어서 든다.
+        exoPlayer.repeatMode = if (repeatOne) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
 
         val first = items[index]
         RadioStateStore.update {
@@ -393,7 +402,8 @@ class RadioPlaybackService : MediaSessionService() {
                 durationMs = 0L,
                 queueSize = count,
                 queueIndex = index,
-                shuffleEnabled = shuffle
+                shuffleEnabled = shuffle,
+                repeatOne = repeatOne
             )
         }
 
@@ -450,6 +460,56 @@ class RadioPlaybackService : MediaSessionService() {
         exoPlayer.seekTo(target)
         // 플레이어 위치가 바로 반영되기 전에 화면이 잠깐 되돌아가지 않도록 즉시 알려 준다.
         RadioStateStore.update { it.copy(positionMs = target) }
+    }
+
+    /** 1곡 반복재생을 켜거나 끈다. */
+    private fun setTrotRepeatOne(repeatOne: Boolean) {
+        val exoPlayer = player ?: return
+        val state = RadioStateStore.state.value
+        if (state.mode != PlaybackMode.TROT) return
+        exoPlayer.repeatMode = if (repeatOne) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+        RadioStateStore.update { it.copy(repeatOne = repeatOne) }
+        refreshFromPlayer()
+    }
+
+    /**
+     * 재생 목록에서 노래 한 곡을 뺀다. (삭제했거나 '듣지 않기'로 설정했을 때)
+     * 지금 듣던 곡이면 다음 곡으로 넘어가고, 목록에 남은 곡이 없으면 조용히 멈춘다.
+     */
+    private fun removeTrotSong(songId: String) {
+        val exoPlayer = player ?: return
+        val state = RadioStateStore.state.value
+        if (state.mode != PlaybackMode.TROT) return
+
+        var index = -1
+        for (i in 0 until exoPlayer.mediaItemCount) {
+            if (exoPlayer.getMediaItemAt(i).mediaId == songId) {
+                index = i
+                break
+            }
+        }
+        if (index < 0) return
+
+        exoPlayer.removeMediaItem(index)
+        if (exoPlayer.mediaItemCount == 0) {
+            // 마지막 남은 곡이었다면 깨끗하게 멈춘다.
+            exoPlayer.stop()
+            RadioStateStore.update {
+                it.copy(
+                    status = PlaybackStatus.IDLE,
+                    errorMessage = null,
+                    currentSongId = null,
+                    currentSongTitle = null,
+                    currentSongArtist = null,
+                    positionMs = 0L,
+                    durationMs = 0L,
+                    queueSize = 0,
+                    queueIndex = 0
+                )
+            }
+        } else {
+            refreshFromPlayer()
+        }
     }
 
     /** 노래 재생 중에는 0.5초마다 재생 위치와 길이를 갱신해 진행 막대를 움직인다. */
@@ -513,6 +573,26 @@ class RadioPlaybackService : MediaSessionService() {
     }
 
     private fun refreshFromTrotPlayer(exoPlayer: ExoPlayer, current: RadioUiState) {
+        val repeatOne = exoPlayer.repeatMode == Player.REPEAT_MODE_ONE
+        if (exoPlayer.mediaItemCount == 0 && exoPlayer.playerError == null) {
+            // 재생 목록이 비었음 (듣던 곡이 지워지거나 듣지 않기로 빠진 경우)
+            val cleared = current.copy(
+                status = PlaybackStatus.IDLE,
+                errorMessage = null,
+                currentSongId = null,
+                currentSongTitle = null,
+                currentSongArtist = null,
+                positionMs = 0L,
+                durationMs = 0L,
+                queueIndex = 0,
+                queueSize = 0,
+                repeatOne = repeatOne
+            )
+            if (cleared != current) {
+                RadioStateStore.update { cleared }
+            }
+            return
+        }
         val mediaItem = exoPlayer.currentMediaItem
         val songId = mediaItem?.mediaId ?: current.currentSongId
         val title = mediaItem?.mediaMetadata?.title?.toString() ?: current.currentSongTitle
@@ -540,7 +620,8 @@ class RadioPlaybackService : MediaSessionService() {
             positionMs = position,
             durationMs = duration,
             queueIndex = index,
-            queueSize = size
+            queueSize = size,
+            repeatOne = repeatOne
         )
         if (updated != current) {
             RadioStateStore.update { updated }
@@ -603,6 +684,8 @@ class RadioPlaybackService : MediaSessionService() {
         const val ACTION_TROT_NEXT = "com.moonyeonsig.parentsradio.action.TROT_NEXT"
         const val ACTION_TROT_PREVIOUS = "com.moonyeonsig.parentsradio.action.TROT_PREVIOUS"
         const val ACTION_TROT_SEEK = "com.moonyeonsig.parentsradio.action.TROT_SEEK"
+        const val ACTION_TROT_SET_REPEAT_ONE = "com.moonyeonsig.parentsradio.action.TROT_SET_REPEAT_ONE"
+        const val ACTION_TROT_REMOVE_SONG = "com.moonyeonsig.parentsradio.action.TROT_REMOVE_SONG"
 
         const val EXTRA_CHANNEL_ID = "com.moonyeonsig.parentsradio.extra.CHANNEL_ID"
         const val EXTRA_MINUTES = "com.moonyeonsig.parentsradio.extra.MINUTES"
@@ -612,6 +695,9 @@ class RadioPlaybackService : MediaSessionService() {
         const val EXTRA_TROT_INDEX = "com.moonyeonsig.parentsradio.extra.TROT_INDEX"
         const val EXTRA_TROT_SHUFFLE = "com.moonyeonsig.parentsradio.extra.TROT_SHUFFLE"
         const val EXTRA_POSITION_MS = "com.moonyeonsig.parentsradio.extra.POSITION_MS"
+        const val EXTRA_TROT_REPEAT_ONE = "com.moonyeonsig.parentsradio.extra.TROT_REPEAT_ONE"
+        const val EXTRA_REPEAT_ONE = "com.moonyeonsig.parentsradio.extra.REPEAT_ONE"
+        const val EXTRA_SONG_ID = "com.moonyeonsig.parentsradio.extra.SONG_ID"
 
         private const val SESSION_ID = "parents_radio"
     }

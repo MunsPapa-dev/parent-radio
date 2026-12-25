@@ -14,6 +14,7 @@ import com.moonyeonsig.parentsradio.data.MusicPack
 import com.moonyeonsig.parentsradio.data.MusicPackStore
 import com.moonyeonsig.parentsradio.data.MusicZipException
 import com.moonyeonsig.parentsradio.data.MusicZipExtractor
+import com.moonyeonsig.parentsradio.data.TrotPreferencesStore
 import com.moonyeonsig.parentsradio.data.TrotSong
 import com.moonyeonsig.parentsradio.playback.PlaybackMode
 import com.moonyeonsig.parentsradio.playback.PlaybackStatus
@@ -21,11 +22,13 @@ import com.moonyeonsig.parentsradio.playback.RadioPlaybackService
 import com.moonyeonsig.parentsradio.playback.RadioStateStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -44,6 +47,7 @@ data class DownloadUiState(
  * `트로트(내 노래)` 탭과 `음악 내려받기` 창을 담당한다.
  *
  * - 저장된 노래 목록 검색·가수 필터
+ * - 애창곡 · 듣지 않기 설정과 노래 삭제 (노래를 꾹 눌렀을 때)
  * - 노래 재생 명령을 [RadioPlaybackService] 에 전달 (백그라운드·잠금화면 조작·전화 일시정지는 서비스가 처리)
  * - 구글 드라이브/ZIP 주소 자동 다운로드와 휴대폰 ZIP 파일 불러오기
  */
@@ -53,6 +57,7 @@ class TrotViewModel(application: Application) : AndroidViewModel(application) {
     private val packStore = MusicPackStore(application)
     private val downloader = MusicDownloader(application)
     private val extractor = MusicZipExtractor()
+    private val prefs = TrotPreferencesStore(application)
 
     private val _songs = MutableStateFlow<List<TrotSong>>(emptyList())
     val songs: StateFlow<List<TrotSong>> = _songs.asStateFlow()
@@ -66,6 +71,18 @@ class TrotViewModel(application: Application) : AndroidViewModel(application) {
     private val _artistFilter = MutableStateFlow<String?>(null)
     val artistFilter: StateFlow<String?> = _artistFilter.asStateFlow()
 
+    /** 애창곡으로 등록한 노래 ID (파일 절대 경로) */
+    private val _favoriteIds = MutableStateFlow<Set<String>>(prefs.favoriteIds())
+    val favoriteIds: StateFlow<Set<String>> = _favoriteIds.asStateFlow()
+
+    /** 듣지 않기로 설정한 노래 ID (파일 절대 경로) */
+    private val _hiddenIds = MutableStateFlow<Set<String>>(prefs.hiddenIds())
+    val hiddenIds: StateFlow<Set<String>> = _hiddenIds.asStateFlow()
+
+    /** 화면 위에 잠깐 보여 주는 안내 문구 */
+    private val _message = MutableStateFlow<String?>(null)
+    val message: StateFlow<String?> = _message.asStateFlow()
+
     private val _downloadState = MutableStateFlow(DownloadUiState())
     val downloadState: StateFlow<DownloadUiState> = _downloadState.asStateFlow()
 
@@ -73,6 +90,7 @@ class TrotViewModel(application: Application) : AndroidViewModel(application) {
         get() = getApplication<Application>()
 
     private var lastThrottleMs = 0L
+    private var messageJob: Job? = null
 
     init {
         _downloadState.update { it.copy(packs = packStore.load()) }
@@ -95,13 +113,28 @@ class TrotViewModel(application: Application) : AndroidViewModel(application) {
                 totalBytes = library.totalBytes(),
                 folderPath = library.musicDir.absolutePath
             )
+            // 이미 사라진 파일의 애창곡·듣지 않기 기록은 정리한다.
+            val staleIds = (prefs.favoriteIds() + prefs.hiddenIds()).filter { id -> !File(id).exists() }
+            staleIds.forEach { prefs.removeSong(it) }
             list to info
         }
         _songs.value = result.first
         _libraryInfo.value = result.second
+        _favoriteIds.value = prefs.favoriteIds()
+        _hiddenIds.value = prefs.hiddenIds()
         val currentFilter = _artistFilter.value
         if (currentFilter != null && result.first.none { it.artist == currentFilter }) {
             _artistFilter.value = null
+        }
+    }
+
+    /** 화면 위에 안내 문구를 잠깐(4초) 보여 준다. */
+    private fun showMessage(text: String) {
+        _message.value = text
+        messageJob?.cancel()
+        messageJob = viewModelScope.launch {
+            delay(4_000L)
+            if (_message.value == text) _message.value = null
         }
     }
 
@@ -125,25 +158,69 @@ class TrotViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** 지금 검색·가수 필터에 보이는 곡 중에서 재생할 수 있는 곡 (듣지 않기 제외) */
+    private fun playableSongs(): List<TrotSong> = filteredSongs().filter { it.id !in _hiddenIds.value }
+
+    /** 저장된 전체 곡 중에서 재생할 수 있는 곡 (듣지 않기 제외) */
+    private fun allPlayableSongs(): List<TrotSong> = _songs.value.filter { it.id !in _hiddenIds.value }
+
+    /** 애창곡 중 재생할 수 있는 곡 (듣지 않기 제외, 저장된 순서 그대로) */
+    private fun favoriteSongs(): List<TrotSong> {
+        val favorites = _favoriteIds.value
+        val hidden = _hiddenIds.value
+        return _songs.value.filter { it.id in favorites && it.id !in hidden }
+    }
+
     // ---------------------------------------------------------------------
     // 노래 재생
     // ---------------------------------------------------------------------
 
     fun onPlayAll() {
-        val list = filteredSongs()
-        if (list.isEmpty()) return
-        playQueue(list, 0, false)
+        val list = playableSongs()
+        if (list.isEmpty()) {
+            showMessage(if (_songs.value.isEmpty()) "재생할 노래가 없어요." else NO_PLAYABLE_MESSAGE)
+            return
+        }
+        playQueue(list, 0, false, false)
     }
 
     fun onShufflePlay() {
-        val list = filteredSongs()
-        if (list.isEmpty()) return
-        playQueue(list.shuffled(), 0, true)
+        val list = playableSongs()
+        if (list.isEmpty()) {
+            showMessage(if (_songs.value.isEmpty()) "재생할 노래가 없어요." else NO_PLAYABLE_MESSAGE)
+            return
+        }
+        playQueue(list.shuffled(), 0, true, false)
+    }
+
+    /** `애창곡` 버튼: 애창곡으로 등록한 곡만 모아서 재생한다. */
+    fun onPlayFavorites() {
+        val list = favoriteSongs()
+        if (list.isEmpty()) {
+            showMessage(
+                if (_favoriteIds.value.isEmpty()) {
+                    "아직 애창곡이 없어요.\n노래를 꾹 눌러 애창곡으로 등록해 보세요!"
+                } else {
+                    "애창곡이 모두 듣지 않기로 되어 있어요.\n꾹 눌러 다시 듣기로 바꿔 주세요."
+                }
+            )
+            return
+        }
+        playQueue(list, 0, false, false)
+        showMessage("⭐ 애창곡 ${list.size}곡을 재생해요.")
     }
 
     fun onSongClick(song: TrotSong) {
-        val visible = filteredSongs()
-        val queue = if (visible.any { it.id == song.id }) visible else _songs.value
+        if (song.id in _hiddenIds.value) {
+            showMessage("듣지 않기로 설정된 노래예요.\n꾹 눌러 '다시 듣기'를 선택해 주세요.")
+            return
+        }
+        val visible = playableSongs()
+        val queue = if (visible.any { it.id == song.id }) visible else allPlayableSongs()
+        if (queue.isEmpty()) {
+            showMessage(NO_PLAYABLE_MESSAGE)
+            return
+        }
         val index = queue.indexOfFirst { it.id == song.id }.coerceAtLeast(0)
         val state = RadioStateStore.state.value
 
@@ -156,10 +233,10 @@ class TrotViewModel(application: Application) : AndroidViewModel(application) {
                     sendServiceAction(RadioPlaybackService.ACTION_RESUME)
 
                 PlaybackStatus.IDLE, PlaybackStatus.ERROR ->
-                    playQueue(queue, index, false)
+                    playQueue(queue, index, false, state.repeatOne)
             }
         } else {
-            playQueue(queue, index, false)
+            playQueue(queue, index, false, state.mode == PlaybackMode.TROT && state.repeatOne)
         }
     }
 
@@ -168,10 +245,10 @@ class TrotViewModel(application: Application) : AndroidViewModel(application) {
         val state = RadioStateStore.state.value
 
         if (state.mode != PlaybackMode.TROT) {
-            val list = filteredSongs().ifEmpty { _songs.value }
+            val list = playableSongs().ifEmpty { allPlayableSongs() }
             if (list.isEmpty()) return
             val index = list.indexOfFirst { it.id == state.currentSongId }.let { if (it >= 0) it else 0 }
-            playQueue(list, index, false)
+            playQueue(list, index, false, false)
             return
         }
 
@@ -183,11 +260,96 @@ class TrotViewModel(application: Application) : AndroidViewModel(application) {
                 sendServiceAction(RadioPlaybackService.ACTION_RESUME)
 
             PlaybackStatus.IDLE, PlaybackStatus.ERROR -> {
-                val list = filteredSongs().ifEmpty { _songs.value }
+                val list = playableSongs().ifEmpty { allPlayableSongs() }
                 if (list.isEmpty()) return
                 val index = list.indexOfFirst { it.id == state.currentSongId }.let { if (it >= 0) it else 0 }
-                playQueue(list, index, false)
+                playQueue(list, index, false, state.repeatOne)
             }
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // 노래를 꾹 눌렀을 때: 애창곡 · 1곡 반복 · 듣지 않기 · 삭제
+    // ---------------------------------------------------------------------
+
+    /** 애창곡 등록/해제 */
+    fun onToggleFavorite(song: TrotSong) {
+        val nowFavorite = song.id !in _favoriteIds.value
+        prefs.setFavorite(song.id, nowFavorite)
+        _favoriteIds.value = prefs.favoriteIds()
+        showMessage(if (nowFavorite) "⭐ 애창곡으로 등록했어요." else "애창곡에서 해제했어요.")
+    }
+
+    /** 듣지 않기 / 다시 듣기 — 파일은 지우지 않고 재생만 되지 않게 한다. */
+    fun onToggleHidden(song: TrotSong) {
+        val nowHidden = song.id !in _hiddenIds.value
+        prefs.setHidden(song.id, nowHidden)
+        _hiddenIds.value = prefs.hiddenIds()
+        if (nowHidden) {
+            // 지금 재생 목록에 들어 있으면 바로 빼서 그 노래가 이어서 재생되지 않게 한다.
+            sendServiceAction(RadioPlaybackService.ACTION_TROT_REMOVE_SONG) {
+                putExtra(RadioPlaybackService.EXTRA_SONG_ID, song.id)
+            }
+            showMessage("듣지 않기로 설정했어요.\n목록에 남아 있고 재생만 되지 않아요.")
+        } else {
+            showMessage("다시 들을 수 있어요.")
+        }
+    }
+
+    /** 이 노래를 1곡 반복재생으로 바로 재생한다. */
+    fun onPlayRepeatOne(song: TrotSong) {
+        if (song.id in _hiddenIds.value) {
+            showMessage("듣지 않기로 설정된 노래예요.\n꾹 눌러 '다시 듣기'를 선택해 주세요.")
+            return
+        }
+        val visible = playableSongs()
+        val queue = if (visible.any { it.id == song.id }) visible else allPlayableSongs()
+        if (queue.isEmpty()) return
+        val index = queue.indexOfFirst { it.id == song.id }.coerceAtLeast(0)
+        playQueue(queue, index, false, true)
+        showMessage("🔁 1곡 반복재생을 시작했어요.")
+    }
+
+    /** 지금 듣는 노래의 1곡 반복재생 켜기/끄기 */
+    fun onToggleRepeatOne() {
+        val state = RadioStateStore.state.value
+        if (state.mode != PlaybackMode.TROT || state.currentSongId == null) {
+            showMessage("먼저 노래를 재생해 주세요.")
+            return
+        }
+        val next = !state.repeatOne
+        // 서비스가 반영하기 전에 화면이 잠깐 되돌아가지 않도록 먼저 반영한다.
+        RadioStateStore.update { it.copy(repeatOne = next) }
+        sendServiceAction(RadioPlaybackService.ACTION_TROT_SET_REPEAT_ONE) {
+            putExtra(RadioPlaybackService.EXTRA_REPEAT_ONE, next)
+        }
+        showMessage(if (next) "🔁 1곡 반복을 켰어요." else "1곡 반복을 껐어요.")
+    }
+
+    /** 노래 파일을 휴대폰에서 완전히 지운다. (화면에서 확인을 받은 뒤에만 부른다) */
+    fun onDeleteSong(song: TrotSong) {
+        viewModelScope.launch {
+            // 재생 중이거나 재생 목록에 들어 있으면 먼저 빼서 소리를 멈춘다.
+            sendServiceAction(RadioPlaybackService.ACTION_TROT_REMOVE_SONG) {
+                putExtra(RadioPlaybackService.EXTRA_SONG_ID, song.id)
+            }
+            val deleted = withContext(Dispatchers.IO) {
+                try {
+                    val file = File(song.id)
+                    !file.exists() || file.delete()
+                } catch (e: Exception) {
+                    false
+                }
+            }
+            if (deleted) {
+                prefs.removeSong(song.id)
+                _favoriteIds.value = prefs.favoriteIds()
+                _hiddenIds.value = prefs.hiddenIds()
+                showMessage("🗑 '${song.title}' 삭제했어요.")
+            } else {
+                showMessage("파일을 삭제하지 못했어요.\n잠시 뒤 다시 시도해 주세요.")
+            }
+            rescan()
         }
     }
 
@@ -212,7 +374,7 @@ class TrotViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun playQueue(queue: List<TrotSong>, startIndex: Int, shuffle: Boolean) {
+    private fun playQueue(queue: List<TrotSong>, startIndex: Int, shuffle: Boolean, repeatOne: Boolean) {
         if (queue.isEmpty()) return
         val ids = ArrayList<String>(queue.size)
         val titles = ArrayList<String>(queue.size)
@@ -229,6 +391,7 @@ class TrotViewModel(application: Application) : AndroidViewModel(application) {
             putStringArrayListExtra(RadioPlaybackService.EXTRA_TROT_ARTISTS, artists)
             putExtra(RadioPlaybackService.EXTRA_TROT_INDEX, index)
             putExtra(RadioPlaybackService.EXTRA_TROT_SHUFFLE, shuffle)
+            putExtra(RadioPlaybackService.EXTRA_TROT_REPEAT_ONE, repeatOne)
         }
     }
 
@@ -500,10 +663,18 @@ class TrotViewModel(application: Application) : AndroidViewModel(application) {
     fun deleteAllSongs() {
         if (_downloadState.value.isBusy) return
         viewModelScope.launch {
-            val count = withContext(Dispatchers.IO) { library.deleteAll() }
+            // 재생 목록에 남아 있는 곡을 먼저 모두 빼서 지운 파일을 이어서 재생하려다 오류가 나지 않게 한다.
             if (RadioStateStore.state.value.mode == PlaybackMode.TROT) {
-                sendServiceAction(RadioPlaybackService.ACTION_PAUSE)
+                _songs.value.forEach { song ->
+                    sendServiceAction(RadioPlaybackService.ACTION_TROT_REMOVE_SONG) {
+                        putExtra(RadioPlaybackService.EXTRA_SONG_ID, song.id)
+                    }
+                }
             }
+            val count = withContext(Dispatchers.IO) { library.deleteAll() }
+            prefs.clear()
+            _favoriteIds.value = prefs.favoriteIds()
+            _hiddenIds.value = prefs.hiddenIds()
             rescan()
             _downloadState.update {
                 it.copy(progressPercent = null, statusText = "", infoMessage = "${count}곡을 모두 지웠어요.")
@@ -518,5 +689,10 @@ class TrotViewModel(application: Application) : AndroidViewModel(application) {
         is MusicDownloadException -> e.message ?: "내려받지 못했어요.\n잠시 뒤 다시 시도해 주세요."
         is MusicZipException -> e.message ?: "압축 파일을 풀지 못했어요."
         else -> "내려받지 못했어요.\n인터넷 연결을 확인하고 다시 시도해 주세요."
+    }
+
+    companion object {
+        private const val NO_PLAYABLE_MESSAGE =
+            "재생할 수 있는 노래가 없어요.\n듣지 않기로 설정된 노래는 꾹 눌러 다시 듣기로 바꿀 수 있어요."
     }
 }

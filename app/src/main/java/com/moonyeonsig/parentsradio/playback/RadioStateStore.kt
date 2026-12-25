@@ -46,6 +46,7 @@ enum class PlaybackMode {
  * @param queueSize 노래 재생 목록의 전체 곡 수
  * @param queueIndex 재생 목록에서 지금 듣는 곡의 순번 (0부터)
  * @param shuffleEnabled 랜덤 재생으로 시작했는지 여부
+ * @param repeatOne 1곡 반복재생 중인지 여부 (노래를 한 곡만 계속 되풀이)
  */
 data class RadioUiState(
     val currentChannelId: String? = null,
@@ -61,7 +62,8 @@ data class RadioUiState(
     val durationMs: Long = 0L,
     val queueSize: Int = 0,
     val queueIndex: Int = 0,
-    val shuffleEnabled: Boolean = false
+    val shuffleEnabled: Boolean = false,
+    val repeatOne: Boolean = false
 )
 
 /**

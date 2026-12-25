@@ -1,8 +1,10 @@
 package com.moonyeonsig.parentsradio.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,6 +23,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -37,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
@@ -50,13 +54,16 @@ import com.moonyeonsig.parentsradio.data.TrotSong
 import com.moonyeonsig.parentsradio.playback.PlaybackMode
 import com.moonyeonsig.parentsradio.playback.PlaybackStatus
 import com.moonyeonsig.parentsradio.playback.RadioUiState
+import com.moonyeonsig.parentsradio.ui.theme.RadioAmber
+import com.moonyeonsig.parentsradio.ui.theme.RadioOnAmber
 
 /** 화면 맨 위의 두 탭 */
 enum class AppTab { RADIO, TROT }
 
 /**
  * `트로트(내 노래)` 탭 화면.
- * 저장된 노래 검색·가수 필터·전체 재생·랜덤 재생·곡 목록과 재생 조작을 보여 준다.
+ * 저장된 노래 검색·가수 필터·전체 재생·랜덤 재생·애창곡 재생·곡 목록과 재생 조작을 보여 준다.
+ * 노래를 꾹 누르면 애창곡 · 1곡 반복 · 듣지 않기 · 삭제 메뉴가 열린다.
  */
 @Composable
 fun TrotTabContent(
@@ -66,18 +73,31 @@ fun TrotTabContent(
     libraryInfo: LibraryInfo,
     query: String,
     artistFilter: String?,
+    favoriteIds: Set<String>,
+    hiddenIds: Set<String>,
+    message: String?,
     onQueryChange: (String) -> Unit,
     onArtistFilterChange: (String?) -> Unit,
     onPlayAll: () -> Unit,
     onShufflePlay: () -> Unit,
+    onPlayFavorites: () -> Unit,
     onSongClick: (TrotSong) -> Unit,
     onPlayPause: () -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
     onSeekTo: (Long) -> Unit,
+    onToggleRepeatOne: () -> Unit,
+    onToggleFavorite: (TrotSong) -> Unit,
+    onPlayRepeatOne: (TrotSong) -> Unit,
+    onToggleHidden: (TrotSong) -> Unit,
+    onDeleteSong: (TrotSong) -> Unit,
     onOpenDownload: () -> Unit,
     onSleepTimerSelected: (Int) -> Unit
 ) {
+    // 꾹 눌러 연 메뉴 / 삭제 확인 창
+    var menuSongId by remember { mutableStateOf<String?>(null) }
+    var deleteSongId by remember { mutableStateOf<String?>(null) }
+
     val artists = remember(songs) {
         songs.map { it.artist }
             .filter { it.isNotBlank() }
@@ -119,7 +139,8 @@ fun TrotTabContent(
             onPlayPause = onPlayPause,
             onPrevious = onPrevious,
             onNext = onNext,
-            onSeekTo = onSeekTo
+            onSeekTo = onSeekTo,
+            onToggleRepeatOne = onToggleRepeatOne
         )
 
         LazyColumn(
@@ -132,26 +153,52 @@ fun TrotTabContent(
             item(key = "actions") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    SeniorButton(
-                        text = "전체 재생",
+                    TrotPlayOptionButton(
+                        label = "전체 재생",
                         iconRes = R.drawable.ic_play_arrow,
                         onClick = onPlayAll,
-                        modifier = Modifier.weight(1f),
-                        minHeight = 68.dp,
-                        fontSize = 20.sp
+                        modifier = Modifier.weight(1f)
                     )
-                    SeniorButton(
-                        text = "랜덤 재생",
+                    TrotPlayOptionButton(
+                        label = "랜덤 재생",
                         iconRes = R.drawable.ic_shuffle,
                         onClick = onShufflePlay,
                         modifier = Modifier.weight(1f),
                         containerColor = MaterialTheme.colorScheme.secondary,
-                        contentColor = MaterialTheme.colorScheme.onSecondary,
-                        minHeight = 68.dp,
-                        fontSize = 20.sp
+                        contentColor = MaterialTheme.colorScheme.onSecondary
                     )
+                    TrotPlayOptionButton(
+                        label = "애창곡",
+                        iconRes = R.drawable.ic_star,
+                        onClick = onPlayFavorites,
+                        modifier = Modifier.weight(1f),
+                        containerColor = RadioAmber,
+                        contentColor = RadioOnAmber
+                    )
+                }
+            }
+
+            if (message != null) {
+                item(key = "message") {
+                    val shape = RoundedCornerShape(16.dp)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(shape)
+                            .background(MaterialTheme.colorScheme.primaryContainer)
+                            .border(2.dp, MaterialTheme.colorScheme.primary, shape)
+                            .padding(horizontal = 14.dp, vertical = 12.dp)
+                    ) {
+                        Text(
+                            text = message,
+                            fontSize = 18.sp,
+                            lineHeight = 25.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
                 }
             }
 
@@ -220,6 +267,15 @@ fun TrotTabContent(
                 }
             }
 
+            item(key = "hint") {
+                Text(
+                    text = "※ 노래를 꾹 누르면 애창곡 · 반복 · 듣지 않기 · 삭제",
+                    fontSize = 15.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 2.dp, start = 4.dp, end = 4.dp)
+                )
+            }
+
             item(key = "count") {
                 Text(
                     text = if (filtered.size == songs.size) {
@@ -254,7 +310,10 @@ fun TrotTabContent(
                     song = song,
                     playing = song.id == currentSongId,
                     playingStatus = status,
-                    onClick = { onSongClick(song) }
+                    isFavorite = song.id in favoriteIds,
+                    isHidden = song.id in hiddenIds,
+                    onClick = { onSongClick(song) },
+                    onLongClick = { menuSongId = song.id }
                 )
             }
 
@@ -265,6 +324,51 @@ fun TrotTabContent(
                 )
             }
         }
+    }
+
+    val menuSong = songs.firstOrNull { it.id == menuSongId }
+    if (menuSong != null) {
+        val repeatOneOnCurrent = playback.mode == PlaybackMode.TROT &&
+            playback.currentSongId == menuSong.id && playback.repeatOne
+        SongActionDialog(
+            song = menuSong,
+            isFavorite = menuSong.id in favoriteIds,
+            isHidden = menuSong.id in hiddenIds,
+            isRepeatOneOnCurrent = repeatOneOnCurrent,
+            onDismiss = { menuSongId = null },
+            onToggleFavorite = {
+                menuSongId = null
+                onToggleFavorite(menuSong)
+            },
+            onRepeatAction = {
+                menuSongId = null
+                if (repeatOneOnCurrent) {
+                    onToggleRepeatOne()
+                } else {
+                    onPlayRepeatOne(menuSong)
+                }
+            },
+            onToggleHidden = {
+                menuSongId = null
+                onToggleHidden(menuSong)
+            },
+            onDeleteRequest = {
+                menuSongId = null
+                deleteSongId = menuSong.id
+            }
+        )
+    }
+
+    val deleteSong = songs.firstOrNull { it.id == deleteSongId }
+    if (deleteSong != null) {
+        ConfirmDeleteDialog(
+            song = deleteSong,
+            onDismiss = { deleteSongId = null },
+            onConfirm = {
+                deleteSongId = null
+                onDeleteSong(deleteSong)
+            }
+        )
     }
 }
 
@@ -327,7 +431,8 @@ private fun TrotNowPlayingCard(
     onPlayPause: () -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
-    onSeekTo: (Long) -> Unit
+    onSeekTo: (Long) -> Unit,
+    onToggleRepeatOne: () -> Unit
 ) {
     val shape = RoundedCornerShape(24.dp)
     val hasSong = isTrot && playback.currentSongId != null
@@ -372,6 +477,23 @@ private fun TrotNowPlayingCard(
                 fontSize = 17.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1
+            )
+        }
+
+        if (hasSong && playback.repeatOne) {
+            val badgeShape = RoundedCornerShape(14.dp)
+            Text(
+                text = "🔁 1곡 반복 중 · 누르면 끄기",
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                maxLines = 1,
+                modifier = Modifier
+                    .clip(badgeShape)
+                    .background(MaterialTheme.colorScheme.primaryContainer)
+                    .border(2.dp, MaterialTheme.colorScheme.primary, badgeShape)
+                    .clickable(role = Role.Button, onClick = onToggleRepeatOne)
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
             )
         }
 
@@ -596,21 +718,33 @@ private fun ArtistChip(label: String, selected: Boolean, onClick: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun TrotSongRow(
     song: TrotSong,
     playing: Boolean,
     playingStatus: PlaybackStatus,
-    onClick: () -> Unit
+    isFavorite: Boolean,
+    isHidden: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
 ) {
     val shape = RoundedCornerShape(16.dp)
-    val bg = if (playing) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
-    val borderModifier = if (playing) {
-        Modifier.border(3.dp, MaterialTheme.colorScheme.primary, shape)
-    } else {
-        Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+    val bg = when {
+        playing -> MaterialTheme.colorScheme.primaryContainer
+        isHidden -> MaterialTheme.colorScheme.surfaceVariant
+        else -> MaterialTheme.colorScheme.surface
     }
-    val titleColor = if (playing) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+    val borderModifier = when {
+        playing -> Modifier.border(3.dp, MaterialTheme.colorScheme.primary, shape)
+        isHidden -> Modifier.border(1.dp, MaterialTheme.colorScheme.outline, shape)
+        else -> Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+    }
+    val titleColor = when {
+        playing -> MaterialTheme.colorScheme.onPrimaryContainer
+        isHidden -> MaterialTheme.colorScheme.onSurfaceVariant
+        else -> MaterialTheme.colorScheme.onSurface
+    }
     val subColor = if (playing) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
 
     Row(
@@ -620,7 +754,12 @@ private fun TrotSongRow(
             .clip(shape)
             .background(bg)
             .then(borderModifier)
-            .clickable(role = Role.Button, onClick = onClick)
+            .combinedClickable(
+                role = Role.Button,
+                onLongClickLabel = "노래 메뉴 열기",
+                onLongClick = onLongClick,
+                onClick = onClick
+            )
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -657,6 +796,248 @@ private fun TrotSongRow(
                 color = subColor,
                 maxLines = 1
             )
+            if (isFavorite || isHidden) {
+                Row(
+                    modifier = Modifier.padding(top = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (isFavorite) {
+                        SongBadge(
+                            text = "⭐ 애창곡",
+                            containerColor = RadioAmber,
+                            contentColor = RadioOnAmber
+                        )
+                    }
+                    if (isHidden) {
+                        SongBadge(
+                            text = "듣지 않기",
+                            containerColor = MaterialTheme.colorScheme.outlineVariant,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
         }
+    }
+}
+
+/** 노래 목록의 작은 꼬리표 (애창곡 · 듣지 않기) */
+@Composable
+private fun SongBadge(text: String, containerColor: Color, contentColor: Color) {
+    Text(
+        text = text,
+        fontSize = 13.sp,
+        fontWeight = FontWeight.Bold,
+        color = contentColor,
+        maxLines = 1,
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(containerColor)
+            .padding(horizontal = 8.dp, vertical = 3.dp)
+    )
+}
+
+/** 전체 재생 · 랜덤 재생 · 애창곡 버튼 (아이콘 위, 글자 아래의 큰 세로형 버튼) */
+@Composable
+private fun TrotPlayOptionButton(
+    label: String,
+    iconRes: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    containerColor: Color = MaterialTheme.colorScheme.primary,
+    contentColor: Color = MaterialTheme.colorScheme.onPrimary
+) {
+    val shape = RoundedCornerShape(20.dp)
+    Column(
+        modifier = modifier
+            .heightIn(min = 78.dp)
+            .clip(shape)
+            .background(containerColor)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Icon(
+            painter = painterResource(id = iconRes),
+            contentDescription = null,
+            tint = contentColor,
+            modifier = Modifier.size(30.dp)
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = label,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold,
+            color = contentColor,
+            maxLines = 1
+        )
+    }
+}
+
+/** 노래를 꾹 눌렀을 때 뜨는 큰 메뉴 창 */
+@Composable
+private fun SongActionDialog(
+    song: TrotSong,
+    isFavorite: Boolean,
+    isHidden: Boolean,
+    isRepeatOneOnCurrent: Boolean,
+    onDismiss: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onRepeatAction: () -> Unit,
+    onToggleHidden: () -> Unit,
+    onDeleteRequest: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(26.dp),
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = song.title,
+                    fontSize = 23.sp,
+                    lineHeight = 29.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2
+                )
+                Text(
+                    text = song.artist.ifBlank { "가수 정보 없음" },
+                    fontSize = 17.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                DialogActionButton(
+                    label = if (isFavorite) "☆ 애창곡 해제" else "⭐ 애창곡 등록",
+                    containerColor = if (isFavorite) MaterialTheme.colorScheme.surfaceVariant else RadioAmber,
+                    contentColor = if (isFavorite) MaterialTheme.colorScheme.onSurface else RadioOnAmber,
+                    onClick = onToggleFavorite
+                )
+                DialogActionButton(
+                    label = if (isRepeatOneOnCurrent) "🔁 1곡 반복 끄기" else "🔁 1곡 반복재생",
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    onClick = onRepeatAction
+                )
+                DialogActionButton(
+                    label = if (isHidden) "🔊 다시 듣기" else "🙈 듣지 않기",
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    onClick = onToggleHidden
+                )
+                DialogActionButton(
+                    label = "🗑 삭제",
+                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                    onClick = onDeleteRequest
+                )
+                DialogActionButton(
+                    label = "닫기",
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    borderColor = MaterialTheme.colorScheme.outline,
+                    onClick = onDismiss
+                )
+            }
+        },
+        confirmButton = {}
+    )
+}
+
+/** 삭제하기 전에 한 번 더 묻는 확인 창 */
+@Composable
+private fun ConfirmDeleteDialog(
+    song: TrotSong,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(26.dp),
+        title = {
+            Text(
+                text = "정말 삭제할까요?",
+                fontSize = 24.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "'${song.title}'",
+                    fontSize = 20.sp,
+                    lineHeight = 26.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2
+                )
+                Text(
+                    text = "파일이 휴대폰에서 완전히 삭제됩니다.\n되돌릴 수 없어요. 정말 삭제할까요?",
+                    fontSize = 18.sp,
+                    lineHeight = 26.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                DialogActionButton(
+                    label = "🗑 삭제",
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError,
+                    onClick = onConfirm
+                )
+                DialogActionButton(
+                    label = "취소",
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    onClick = onDismiss
+                )
+            }
+        },
+        confirmButton = {}
+    )
+}
+
+/** 메뉴 창 안의 큰 버튼 */
+@Composable
+private fun DialogActionButton(
+    label: String,
+    containerColor: Color,
+    contentColor: Color,
+    onClick: () -> Unit,
+    borderColor: Color? = null
+) {
+    val shape = RoundedCornerShape(16.dp)
+    val borderModifier = if (borderColor != null) Modifier.border(2.dp, borderColor, shape) else Modifier
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 62.dp)
+            .clip(shape)
+            .background(containerColor)
+            .then(borderModifier)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        contentAlignment = Alignment.CenterStart
+    ) {
+        Text(
+            text = label,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold,
+            color = contentColor,
+            maxLines = 1
+        )
     }
 }

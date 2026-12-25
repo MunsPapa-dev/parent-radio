@@ -63,6 +63,9 @@ fun RadioScreen(
     val libraryInfo by trotViewModel.libraryInfo.collectAsStateWithLifecycle()
     val searchQuery by trotViewModel.searchQuery.collectAsStateWithLifecycle()
     val artistFilter by trotViewModel.artistFilter.collectAsStateWithLifecycle()
+    val favoriteIds by trotViewModel.favoriteIds.collectAsStateWithLifecycle()
+    val hiddenIds by trotViewModel.hiddenIds.collectAsStateWithLifecycle()
+    val trotMessage by trotViewModel.message.collectAsStateWithLifecycle()
     val downloadState by trotViewModel.downloadState.collectAsStateWithLifecycle()
     val updateState by updateViewModel.uiState.collectAsStateWithLifecycle()
 
@@ -115,15 +118,24 @@ fun RadioScreen(
                     libraryInfo = libraryInfo,
                     query = searchQuery,
                     artistFilter = artistFilter,
+                    favoriteIds = favoriteIds,
+                    hiddenIds = hiddenIds,
+                    message = trotMessage,
                     onQueryChange = trotViewModel::onSearchQueryChange,
                     onArtistFilterChange = trotViewModel::onArtistFilterChange,
                     onPlayAll = trotViewModel::onPlayAll,
                     onShufflePlay = trotViewModel::onShufflePlay,
+                    onPlayFavorites = trotViewModel::onPlayFavorites,
                     onSongClick = trotViewModel::onSongClick,
                     onPlayPause = trotViewModel::onTrotPlayPause,
                     onPrevious = trotViewModel::onTrotPrevious,
                     onNext = trotViewModel::onTrotNext,
                     onSeekTo = trotViewModel::onTrotSeekTo,
+                    onToggleRepeatOne = trotViewModel::onToggleRepeatOne,
+                    onToggleFavorite = trotViewModel::onToggleFavorite,
+                    onPlayRepeatOne = trotViewModel::onPlayRepeatOne,
+                    onToggleHidden = trotViewModel::onToggleHidden,
+                    onDeleteSong = trotViewModel::onDeleteSong,
                     onOpenDownload = trotViewModel::openDownloadDialog,
                     onSleepTimerSelected = viewModel::onSleepTimerSelected
                 )

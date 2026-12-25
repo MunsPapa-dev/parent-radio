@@ -23,3 +23,7 @@ val RadioErrorContainer = Color(0xFFFDEBEA)
 val RadioOnErrorContainer = Color(0xFF8B1A15)
 
 val RadioSuccessGreen = Color(0xFF1B6E2C)
+
+// 애창곡(즐겨찾기) 강조색 — 밝은 노란색 바탕에 진한 글자 (고대비)
+val RadioAmber = Color(0xFFF2B231)
+val RadioOnAmber = Color(0xFF2B1E00)
