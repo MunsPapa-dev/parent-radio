@@ -10,6 +10,7 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -126,11 +127,15 @@ class RadioPlaybackService : MediaSessionService() {
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build()
 
-        val dataSourceFactory = DefaultHttpDataSource.Factory()
+        // 라디오 방송은 http(s) 주소를, 휴대폰에 저장된 노래(트로트)는 file:// 주소를 쓴다.
+        // DefaultHttpDataSource 는 http(s) 만 다루므로, file:// 과 content:// 까지 처리하는
+        // DefaultDataSource 로 감싸서 두 가지 모두 재생되게 한다.
+        val httpDataSourceFactory = DefaultHttpDataSource.Factory()
             .setUserAgent(StreamUrlResolver.USER_AGENT)
             .setConnectTimeoutMs(10_000)
             .setReadTimeoutMs(15_000)
             .setAllowCrossProtocolRedirects(true)
+        val dataSourceFactory = DefaultDataSource.Factory(this, httpDataSourceFactory)
 
         val exoPlayer = ExoPlayer.Builder(this)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
