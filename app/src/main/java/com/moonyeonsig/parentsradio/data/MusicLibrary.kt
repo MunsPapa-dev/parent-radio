@@ -7,17 +7,25 @@ import java.io.File
 /**
  * 휴대폰 안의 노래 보관함.
  *
- * 앱만의 외부 저장소 폴더(`Android/data/<패키지>/files/Music/우리집라디오`)를 쓴다.
+ * 앱만의 외부 저장소 폴더(`Android/data/<패키지>/files/Music/<보관함 폴더>`)를 쓴다.
+ * 보관함 폴더 이름은 [LibraryKind] 가 정한다. (트로트 `우리집라디오`, 불경 `우리집불경`)
  * 이 폴더는 Android 10~15 어디에서나 저장소 권한 없이 읽고 쓸 수 있고,
  * 인터넷 없이(데이터 0MB) 재생된다.
  */
-class MusicLibrary(context: Context) {
+class MusicLibrary(
+    context: Context,
+    private val kind: LibraryKind = LibraryKind.TROT
+) {
 
     private val appContext = context.applicationContext
 
     val musicDir: File by lazy {
         val base = appContext.getExternalFilesDir(Environment.DIRECTORY_MUSIC)
-        val dir = if (base != null) File(base, FOLDER_NAME) else File(appContext.filesDir, "music")
+        val dir = if (base != null) {
+            File(base, kind.folderName)
+        } else {
+            File(appContext.filesDir, if (kind == LibraryKind.TROT) "music" else "music_${kind.name.lowercase()}")
+        }
         if (!dir.exists()) dir.mkdirs()
         dir
     }
@@ -96,8 +104,6 @@ class MusicLibrary(context: Context) {
     }
 
     companion object {
-        const val FOLDER_NAME = "우리집라디오"
-
         private val AUDIO_EXTENSIONS = setOf("m4a", "mp3", "aac", "ogg", "flac", "wav")
 
         private val TRACK_PREFIX_REGEX = Regex("^\\d{1,3}\\s*[._\\-)\\s]\\s*")

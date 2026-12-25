@@ -34,6 +34,8 @@
     <string name="error_playback">방송을 재생할 수 없어요.\n잠시 뒤 다시 시도해 주세요.</string>
     <string name="error_stream_ended">방송 연결이 끊겼어요.\n다시 시도해 주세요.</string>
     <string name="error_trot_playback">노래를 재생할 수 없어요.\n파일이 지워지지 않았는지 확인한 뒤 다시 시도해 주세요.</string>
+    <string name="error_buddhist_playback">불경을 재생할 수 없어요.\n파일이 지워지지 않았는지 확인한 뒤 다시 시도해 주세요.</string>
 
+    <string name="album_title_buddhist">우리집 라디오 · 불경</string>
     <string name="notification_channel_name">라디오 재생</string>
 </resources>

@@ -42,14 +42,15 @@ import com.moonyeonsig.parentsradio.data.LibraryInfo
 import com.moonyeonsig.parentsradio.data.MusicPack
 
 /**
- * `음악 내려받기` 창.
+ * `음악 내려받기` / `불경 내려받기` 창. (트로트 탭과 불경 탭이 같은 창을 함께 쓴다)
  *
- * ① 등록해 둔 음악팩(구글 드라이브 링크 / ZIP 주소)에서 버튼 한 번으로 자동 다운로드
+ * ① 등록해 둔 음악팩(불경팩) — 구글 드라이브 링크 / ZIP 주소 — 에서 버튼 한 번으로 자동 다운로드
  * ② 휴대폰에 받아 둔 ZIP 파일 골라서 추가
  * ③ 저장된 곡 수·용량 확인과 (확인을 거친) 전체 삭제
  */
 @Composable
 fun MusicDownloadDialog(
+    labels: LibraryLabels,
     state: DownloadUiState,
     libraryInfo: LibraryInfo,
     onDismiss: () -> Unit,
@@ -104,7 +105,7 @@ fun MusicDownloadDialog(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = "음악 내려받기",
+                            text = labels.downloadDialogTitle,
                             fontSize = 25.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = MaterialTheme.colorScheme.onBackground
@@ -153,14 +154,14 @@ fun MusicDownloadDialog(
 
                     // ① 자동 다운로드
                     Text(
-                        text = "① 자동으로 내려받기 (음악팩)",
+                        text = labels.packSectionTitle,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     if (state.packs.isEmpty()) {
                         Text(
-                            text = "아직 등록된 음악팩 주소가 없어요.\n가족이 아래에서 구글 드라이브 링크를 한 번 등록해 두면, 여기에서 큰 버튼 하나로 내려받을 수 있어요.",
+                            text = labels.noPacksText,
                             fontSize = 17.sp,
                             lineHeight = 25.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -168,6 +169,7 @@ fun MusicDownloadDialog(
                     } else {
                         state.packs.forEach { pack ->
                             PackCard(
+                                labels = labels,
                                 pack = pack,
                                 enabled = !state.isBusy,
                                 isEditing = editingPackId == pack.id,
@@ -206,6 +208,7 @@ fun MusicDownloadDialog(
 
                     if (editingPackId != null) {
                         PackForm(
+                            labels = labels,
                             title = formTitle,
                             url = formUrl,
                             onTitleChange = { formTitle = it },
@@ -228,6 +231,7 @@ fun MusicDownloadDialog(
                         )
                     } else if (showAddForm) {
                         PackForm(
+                            labels = labels,
                             title = formTitle,
                             url = formUrl,
                             onTitleChange = { formTitle = it },
@@ -249,7 +253,7 @@ fun MusicDownloadDialog(
                         )
                     } else {
                         SeniorButton(
-                            text = "＋ 음악팩 주소 추가하기",
+                            text = labels.addPackButton,
                             onClick = {
                                 showAddForm = true
                                 confirmDeletePackId = null
@@ -297,7 +301,7 @@ fun MusicDownloadDialog(
                         fontSize = 21.sp
                     )
                     Text(
-                        text = "가족이 미리 받아 둔 음악 ZIP 파일을 고르면 바로 저장하고 목록에 나타나요.",
+                        text = labels.zipHint,
                         fontSize = 16.sp,
                         lineHeight = 24.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -305,13 +309,13 @@ fun MusicDownloadDialog(
 
                     // ③ 저장된 음악 관리
                     Text(
-                        text = "③ 저장된 음악 관리",
+                        text = labels.manageSectionTitle,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     Text(
-                        text = "지금 저장된 노래: ${libraryInfo.count}곡 · ${formatMegabytes(libraryInfo.totalBytes)}",
+                        text = labels.storedSummary(libraryInfo.count, formatMegabytes(libraryInfo.totalBytes)),
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
@@ -329,7 +333,7 @@ fun MusicDownloadDialog(
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Text(
-                                    text = "정말 저장된 노래를 모두 지울까요?\n지우면 다시 내려받아야 들을 수 있어요.",
+                                    text = labels.deleteAllConfirm,
                                     fontSize = 18.sp,
                                     lineHeight = 26.sp,
                                     fontWeight = FontWeight.Bold,
@@ -381,7 +385,7 @@ fun MusicDownloadDialog(
                     }
 
                     Text(
-                        text = "노래는 이 휴대폰 안에만 저장돼요.\n인터넷 없이 재생되고 휴대폰 데이터(0 MB)를 쓰지 않아요.",
+                        text = labels.localOnlyNote,
                         fontSize = 15.sp,
                         lineHeight = 22.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -419,6 +423,7 @@ private fun MessageBanner(text: String, isError: Boolean) {
 
 @Composable
 private fun PackCard(
+    labels: LibraryLabels,
     pack: MusicPack,
     enabled: Boolean,
     isEditing: Boolean,
@@ -455,7 +460,7 @@ private fun PackCard(
         )
         if (confirmDelete) {
             Text(
-                text = "이 음악팩 주소를 지울까요?\n(이미 내려받은 노래는 그대로 남아 있어요.)",
+                text = labels.deletePackConfirm,
                 fontSize = 17.sp,
                 lineHeight = 24.sp,
                 color = MaterialTheme.colorScheme.onSurface
@@ -527,6 +532,7 @@ private fun PackCard(
 
 @Composable
 private fun PackForm(
+    labels: LibraryLabels,
     title: String,
     url: String,
     onTitleChange: (String) -> Unit,
@@ -546,7 +552,7 @@ private fun PackForm(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(
-            text = "음악팩 주소 입력",
+            text = labels.packFormTitle,
             fontSize = 19.sp,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface
@@ -555,7 +561,7 @@ private fun PackForm(
             value = title,
             onValueChange = onTitleChange,
             modifier = Modifier.fillMaxWidth(),
-            label = { Text("이름 (예: 트로트 100곡)", fontSize = 15.sp) },
+            label = { Text(labels.packTitleLabel, fontSize = 15.sp) },
             singleLine = true,
             shape = RoundedCornerShape(14.dp),
             textStyle = TextStyle(fontSize = 18.sp)

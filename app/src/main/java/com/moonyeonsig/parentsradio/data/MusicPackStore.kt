@@ -17,11 +17,19 @@ data class MusicPack(
     val url: String
 )
 
-/** 등록해 둔 음악팩 주소를 SharedPreferences 에 저장한다. */
-class MusicPackStore(context: Context) {
+/**
+ * 등록해 둔 음악팩 주소를 SharedPreferences 에 저장한다.
+ *
+ * 보관함 종류([LibraryKind])마다 파일이 따로 있어서 트로트 음악팩 주소와 불경 음악팩 주소가
+ * 서로 섞이지 않는다. 트로트는 v1.2.0 의 파일 이름을 그대로 쓴다.
+ */
+class MusicPackStore(
+    context: Context,
+    kind: LibraryKind = LibraryKind.TROT
+) {
 
     private val prefs = context.applicationContext
-        .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        .getSharedPreferences(kind.packPreferencesName, Context.MODE_PRIVATE)
 
     fun load(): List<MusicPack> {
         val raw = prefs.getString(KEY_PACKS, null) ?: return emptyList()
@@ -55,7 +63,6 @@ class MusicPackStore(context: Context) {
     }
 
     companion object {
-        private const val PREFS_NAME = "parents_radio_music_packs"
         private const val KEY_PACKS = "music_packs_json"
     }
 }

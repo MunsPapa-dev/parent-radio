@@ -23,10 +23,15 @@ enum class PlaybackStatus {
     ERROR
 }
 
-/** 지금 플레이어에 담겨 있는 내용: 라디오 방송인지, 저장된 노래(트로트)인지 */
+/** 지금 플레이어에 담겨 있는 내용: 라디오 방송인지, 저장된 곡(트로트)인지, 저장된 불경인지 */
 enum class PlaybackMode {
     RADIO,
-    TROT
+    TROT,
+    BUDDHIST;
+
+    /** 휴대폰에 저장된 곡(트로트 또는 불경)을 재생 중인지 여부 */
+    val isStoredSong: Boolean
+        get() = this == TROT || this == BUDDHIST
 }
 
 /**
@@ -37,8 +42,8 @@ enum class PlaybackMode {
  * @param errorMessage ERROR 일 때 화면에 보여 줄 한국어 안내
  * @param sleepTimerMinutes 선택한 취침 예약 (0 = 끄기, 30, 60)
  * @param sleepTimerRemainingSeconds 취침 예약까지 남은 시간(초)
- * @param mode 지금 플레이어가 라디오 방송을 재생 중인지, 저장된 노래를 재생 중인지
- * @param currentSongId 지금 듣는 노래(트로트)의 ID (파일 경로)
+ * @param mode 지금 플레이어가 라디오 방송을 재생 중인지, 저장된 트로트·불경을 재생 중인지
+ * @param currentSongId 지금 듣는 곡(트로트 또는 불경)의 ID (파일 경로)
  * @param currentSongTitle 지금 듣는 노래 제목
  * @param currentSongArtist 지금 듣는 노래 가수
  * @param positionMs 지금 듣는 노래의 재생 위치(밀리초)

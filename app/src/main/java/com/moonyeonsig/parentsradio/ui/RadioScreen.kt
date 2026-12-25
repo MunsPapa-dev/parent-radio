@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -56,21 +57,24 @@ import com.moonyeonsig.parentsradio.ui.theme.RadioSuccessGreen
 fun RadioScreen(
     viewModel: RadioViewModel,
     trotViewModel: TrotViewModel,
+    buddhistViewModel: BuddhistViewModel,
     updateViewModel: UpdateViewModel
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val songs by trotViewModel.songs.collectAsStateWithLifecycle()
-    val libraryInfo by trotViewModel.libraryInfo.collectAsStateWithLifecycle()
-    val searchQuery by trotViewModel.searchQuery.collectAsStateWithLifecycle()
-    val artistFilter by trotViewModel.artistFilter.collectAsStateWithLifecycle()
-    val favoriteIds by trotViewModel.favoriteIds.collectAsStateWithLifecycle()
-    val hiddenIds by trotViewModel.hiddenIds.collectAsStateWithLifecycle()
-    val trotMessage by trotViewModel.message.collectAsStateWithLifecycle()
-    val downloadState by trotViewModel.downloadState.collectAsStateWithLifecycle()
     val updateState by updateViewModel.uiState.collectAsStateWithLifecycle()
 
+    // 내려받기 창은 지금 열려 있는 보관함(트로트/불경)의 상태를 보여 주므로 여기서 구독한다.
+    val trotDownloadState by trotViewModel.downloadState.collectAsStateWithLifecycle()
+    val buddhistDownloadState by buddhistViewModel.downloadState.collectAsStateWithLifecycle()
+    val trotLibraryInfo by trotViewModel.libraryInfo.collectAsStateWithLifecycle()
+    val buddhistLibraryInfo by buddhistViewModel.libraryInfo.collectAsStateWithLifecycle()
+
     var tabIndex by rememberSaveable { mutableStateOf(0) }
-    val currentTab = if (tabIndex == 0) AppTab.RADIO else AppTab.TROT
+    val currentTab = when (tabIndex) {
+        1 -> AppTab.TROT
+        2 -> AppTab.BUDDHIST
+        else -> AppTab.RADIO
+    }
 
     Box(
         modifier = Modifier
@@ -92,13 +96,17 @@ fun RadioScreen(
             TabSwitcher(
                 selected = currentTab,
                 onSelect = { newTab ->
-                    tabIndex = if (newTab == AppTab.RADIO) 0 else 1
-                    if (newTab == AppTab.TROT) trotViewModel.refreshLibrary()
+                    tabIndex = newTab.ordinal
+                    when (newTab) {
+                        AppTab.TROT -> trotViewModel.refreshLibrary()
+                        AppTab.BUDDHIST -> buddhistViewModel.refreshLibrary()
+                        AppTab.RADIO -> Unit
+                    }
                 }
             )
 
-            if (currentTab == AppTab.RADIO) {
-                RadioTabContent(
+            when (currentTab) {
+                AppTab.RADIO -> RadioTabContent(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth(),
@@ -108,44 +116,32 @@ fun RadioScreen(
                     onChannelSelected = viewModel::onChannelSelected,
                     onSleepTimerSelected = viewModel::onSleepTimerSelected
                 )
-            } else {
-                TrotTabContent(
+
+                AppTab.TROT -> LibraryTabSection(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth(),
+                    viewModel = trotViewModel,
                     playback = state,
-                    songs = songs,
-                    libraryInfo = libraryInfo,
-                    query = searchQuery,
-                    artistFilter = artistFilter,
-                    favoriteIds = favoriteIds,
-                    hiddenIds = hiddenIds,
-                    message = trotMessage,
-                    onQueryChange = trotViewModel::onSearchQueryChange,
-                    onArtistFilterChange = trotViewModel::onArtistFilterChange,
-                    onPlayAll = trotViewModel::onPlayAll,
-                    onShufflePlay = trotViewModel::onShufflePlay,
-                    onPlayFavorites = trotViewModel::onPlayFavorites,
-                    onSongClick = trotViewModel::onSongClick,
-                    onPlayPause = trotViewModel::onTrotPlayPause,
-                    onPrevious = trotViewModel::onTrotPrevious,
-                    onNext = trotViewModel::onTrotNext,
-                    onSeekTo = trotViewModel::onTrotSeekTo,
-                    onToggleRepeatOne = trotViewModel::onToggleRepeatOne,
-                    onToggleFavorite = trotViewModel::onToggleFavorite,
-                    onPlayRepeatOne = trotViewModel::onPlayRepeatOne,
-                    onToggleHidden = trotViewModel::onToggleHidden,
-                    onDeleteSong = trotViewModel::onDeleteSong,
-                    onOpenDownload = trotViewModel::openDownloadDialog,
+                    onSleepTimerSelected = viewModel::onSleepTimerSelected
+                )
+
+                AppTab.BUDDHIST -> LibraryTabSection(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    viewModel = buddhistViewModel,
+                    playback = state,
                     onSleepTimerSelected = viewModel::onSleepTimerSelected
                 )
             }
         }
 
-        if (downloadState.visible) {
+        if (currentTab == AppTab.TROT && trotDownloadState.visible) {
             MusicDownloadDialog(
-                state = downloadState,
-                libraryInfo = libraryInfo,
+                labels = TROT_LABELS,
+                state = trotDownloadState,
+                libraryInfo = trotLibraryInfo,
                 onDismiss = trotViewModel::closeDownloadDialog,
                 onAddPack = trotViewModel::addPack,
                 onUpdatePack = trotViewModel::updatePack,
@@ -155,6 +151,23 @@ fun RadioScreen(
                 onImportZip = trotViewModel::importZip,
                 onDeleteAllSongs = trotViewModel::deleteAllSongs,
                 onClearMessages = trotViewModel::clearDownloadMessages
+            )
+        }
+
+        if (currentTab == AppTab.BUDDHIST && buddhistDownloadState.visible) {
+            MusicDownloadDialog(
+                labels = BUDDHIST_LABELS,
+                state = buddhistDownloadState,
+                libraryInfo = buddhistLibraryInfo,
+                onDismiss = buddhistViewModel::closeDownloadDialog,
+                onAddPack = buddhistViewModel::addPack,
+                onUpdatePack = buddhistViewModel::updatePack,
+                onDeletePack = buddhistViewModel::deletePack,
+                onDownloadPack = buddhistViewModel::downloadPack,
+                onDownloadAll = buddhistViewModel::downloadAllPacks,
+                onImportZip = buddhistViewModel::importZip,
+                onDeleteAllSongs = buddhistViewModel::deleteAllSongs,
+                onClearMessages = buddhistViewModel::clearDownloadMessages
             )
         }
 
@@ -168,6 +181,57 @@ fun RadioScreen(
             )
         }
     }
+}
+
+/**
+ * 저장된 곡 보관함 탭(`트로트` · `불경`) 한 벌.
+ * 어느 ViewModel 인지에 따라 안내 문구와 재생 모드가 달라질 뿐 화면과 기능은 똑같다.
+ */
+@Composable
+private fun LibraryTabSection(
+    modifier: Modifier = Modifier,
+    viewModel: LibraryViewModel,
+    playback: RadioUiState,
+    onSleepTimerSelected: (Int) -> Unit
+) {
+    val songs by viewModel.songs.collectAsStateWithLifecycle()
+    val libraryInfo by viewModel.libraryInfo.collectAsStateWithLifecycle()
+    val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
+    val artistFilter by viewModel.artistFilter.collectAsStateWithLifecycle()
+    val favoriteIds by viewModel.favoriteIds.collectAsStateWithLifecycle()
+    val hiddenIds by viewModel.hiddenIds.collectAsStateWithLifecycle()
+    val message by viewModel.message.collectAsStateWithLifecycle()
+
+    LibraryTabContent(
+        modifier = modifier,
+        labels = viewModel.labels,
+        playbackMode = viewModel.playbackMode,
+        playback = playback,
+        songs = songs,
+        libraryInfo = libraryInfo,
+        query = searchQuery,
+        artistFilter = artistFilter,
+        favoriteIds = favoriteIds,
+        hiddenIds = hiddenIds,
+        message = message,
+        onQueryChange = viewModel::onSearchQueryChange,
+        onArtistFilterChange = viewModel::onArtistFilterChange,
+        onPlayAll = viewModel::onPlayAll,
+        onShufflePlay = viewModel::onShufflePlay,
+        onPlayFavorites = viewModel::onPlayFavorites,
+        onSongClick = viewModel::onSongClick,
+        onPlayPause = viewModel::onPlayPause,
+        onPrevious = viewModel::onPrevious,
+        onNext = viewModel::onNext,
+        onSeekTo = viewModel::onSeekTo,
+        onToggleRepeatOne = viewModel::onToggleRepeatOne,
+        onToggleFavorite = viewModel::onToggleFavorite,
+        onPlayRepeatOne = viewModel::onPlayRepeatOne,
+        onToggleHidden = viewModel::onToggleHidden,
+        onDeleteSong = viewModel::onDeleteSong,
+        onOpenDownload = viewModel::openDownloadDialog,
+        onSleepTimerSelected = onSleepTimerSelected
+    )
 }
 
 /** 위쪽 머리글: 앱 이름 + `업데이트 확인` 버튼 */
@@ -238,7 +302,7 @@ private fun AppHeader(isChecking: Boolean, onUpdateClick: () -> Unit) {
     }
 }
 
-/** 큰 탭 버튼: 라디오 | 트로트 */
+/** 큰 탭 버튼: 라디오 | 트로트 | 불경 */
 @Composable
 private fun TabSwitcher(selected: AppTab, onSelect: (AppTab) -> Unit) {
     val shape = RoundedCornerShape(22.dp)
@@ -264,6 +328,13 @@ private fun TabSwitcher(selected: AppTab, onSelect: (AppTab) -> Unit) {
             onClick = { onSelect(AppTab.TROT) },
             modifier = Modifier.weight(1f)
         )
+        TabButton(
+            label = "불경",
+            iconRes = R.drawable.ic_lotus,
+            selected = selected == AppTab.BUDDHIST,
+            onClick = { onSelect(AppTab.BUDDHIST) },
+            modifier = Modifier.weight(1f)
+        )
     }
 }
 
@@ -283,30 +354,33 @@ private fun TabButton(
     } else {
         Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
     }
-    Row(
+    // 탭이 세 개라 아이콘을 위·글자를 아래에 두어, 좁은 휴대폰에서도 "트로트" 세 글자가 잘리지 않게 한다.
+    Column(
         modifier = modifier
-            .heightIn(min = 62.dp)
+            .heightIn(min = 68.dp)
             .clip(shape)
             .background(containerColor)
             .then(borderModifier)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 8.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically
+            .padding(horizontal = 4.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
     ) {
         Icon(
             painter = painterResource(id = iconRes),
             contentDescription = null,
             tint = contentColor,
-            modifier = Modifier.size(28.dp)
+            modifier = Modifier.size(26.dp)
         )
-        Spacer(modifier = Modifier.width(8.dp))
+        Spacer(modifier = Modifier.height(2.dp))
         Text(
             text = label,
-            fontSize = 23.sp,
+            fontSize = 17.sp,
             fontWeight = FontWeight.ExtraBold,
             color = contentColor,
-            maxLines = 1
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

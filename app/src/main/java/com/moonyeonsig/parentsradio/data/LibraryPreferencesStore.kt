@@ -5,13 +5,20 @@ import android.content.Context
 /**
  * 노래별 설정(애창곡 · 듣지 않기)을 휴대폰에 저장한다.
  *
+ * 보관함 종류([LibraryKind])마다 SharedPreferences 파일이 따로 있어서,
+ * 트로트의 애창곡과 불경의 즐겨찾기가 서로 섞이지 않는다.
+ * 트로트는 v1.2.0 에서 쓰던 파일 이름(`trot_preferences`)과 키를 그대로 쓴다.
+ *
  * 노래를 구분하는 값은 [TrotSong.id] 와 같은 파일 절대 경로를 쓴다.
  * 앱을 껐다 켜거나 업데이트로 덮어 설치해도 그대로 남는다.
  */
-class TrotPreferencesStore(context: Context) {
+class LibraryPreferencesStore(
+    context: Context,
+    kind: LibraryKind = LibraryKind.TROT
+) {
 
     private val prefs = context.applicationContext
-        .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        .getSharedPreferences(kind.preferencesName, Context.MODE_PRIVATE)
 
     /** 애창곡으로 등록한 노래 ID 목록 */
     fun favoriteIds(): Set<String> = prefs.getStringSet(KEY_FAVORITES, emptySet())?.toSet() ?: emptySet()
@@ -54,7 +61,7 @@ class TrotPreferencesStore(context: Context) {
     }
 
     companion object {
-        private const val PREFS_NAME = "trot_preferences"
+        // 키 이름은 트로트(v1.2.0)와 그대로 같다. 파일 이름은 [LibraryKind] 가 나눈다.
         private const val KEY_FAVORITES = "favorite_song_ids"
         private const val KEY_HIDDEN = "hidden_song_ids"
     }

@@ -57,17 +57,22 @@ import com.moonyeonsig.parentsradio.playback.RadioUiState
 import com.moonyeonsig.parentsradio.ui.theme.RadioAmber
 import com.moonyeonsig.parentsradio.ui.theme.RadioOnAmber
 
-/** 화면 맨 위의 두 탭 */
-enum class AppTab { RADIO, TROT }
+/** 화면 맨 위의 탭: 라디오 | 트로트 | 불경 */
+enum class AppTab { RADIO, TROT, BUDDHIST }
 
 /**
- * `트로트(내 노래)` 탭 화면.
- * 저장된 노래 검색·가수 필터·전체 재생·랜덤 재생·애창곡 재생·곡 목록과 재생 조작을 보여 준다.
- * 노래를 꾹 누르면 애창곡 · 1곡 반복 · 듣지 않기 · 삭제 메뉴가 열린다.
+ * 저장된 곡 보관함 탭 화면 (`트로트` 탭과 `불경` 탭이 함께 쓴다).
+ * 저장된 노래 검색·가수(스님) 필터·전체 재생·랜덤 재생·애창곡(즐겨찾기) 재생·곡 목록과 재생 조작을 보여 준다.
+ * 노래를 꾹 누르면 애창곡(즐겨찾기) · 1곡 반복 · 듣지 않기 · 삭제 메뉴가 열린다.
+ *
+ * @param labels 탭에 맞는 안내 문구 (트로트: 애창곡·음악팩 / 불경: 즐겨찾기·불경팩)
+ * @param playbackMode 이 보관함의 곡이 재생 중일 때의 플레이어 모드 (TROT 또는 BUDDHIST)
  */
 @Composable
-fun TrotTabContent(
+fun LibraryTabContent(
     modifier: Modifier = Modifier,
+    labels: LibraryLabels,
+    playbackMode: PlaybackMode,
     playback: RadioUiState,
     songs: List<TrotSong>,
     libraryInfo: LibraryInfo,
@@ -120,21 +125,23 @@ fun TrotTabContent(
     }
 
     if (songs.isEmpty()) {
-        EmptyTrotState(modifier = modifier, onOpenDownload = onOpenDownload)
+        EmptyTrotState(modifier = modifier, labels = labels, onOpenDownload = onOpenDownload)
         return
     }
 
-    val isTrot = playback.mode == PlaybackMode.TROT
-    val status = if (isTrot) playback.status else PlaybackStatus.IDLE
-    val currentSongId = if (isTrot) playback.currentSongId else null
+    // 다른 보관함(예: 불경 탭에서 트로트)의 곡이 재생 중이면 이 탭은 대기 상태로 보여 준다.
+    val isMine = playback.mode == playbackMode
+    val status = if (isMine) playback.status else PlaybackStatus.IDLE
+    val currentSongId = if (isMine) playback.currentSongId else null
 
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         TrotNowPlayingCard(
+            labels = labels,
             playback = playback,
-            isTrot = isTrot,
+            isMine = isMine,
             status = status,
             onPlayPause = onPlayPause,
             onPrevious = onPrevious,
@@ -170,7 +177,7 @@ fun TrotTabContent(
                         contentColor = MaterialTheme.colorScheme.onSecondary
                     )
                     TrotPlayOptionButton(
-                        label = "애창곡",
+                        label = labels.favoriteButton,
                         iconRes = R.drawable.ic_star,
                         onClick = onPlayFavorites,
                         modifier = Modifier.weight(1f),
@@ -207,7 +214,7 @@ fun TrotTabContent(
                     value = query,
                     onValueChange = onQueryChange,
                     modifier = Modifier.fillMaxWidth(),
-                    placeholder = { Text("노래 제목이나 가수로 찾기", fontSize = 17.sp) },
+                    placeholder = { Text(labels.searchPlaceholder, fontSize = 17.sp) },
                     leadingIcon = {
                         Icon(
                             painter = painterResource(id = R.drawable.ic_search),
@@ -248,7 +255,7 @@ fun TrotTabContent(
             item(key = "download") {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     SeniorButton(
-                        text = "음악 내려받기",
+                        text = labels.downloadButton,
                         iconRes = R.drawable.ic_download,
                         onClick = onOpenDownload,
                         modifier = Modifier.fillMaxWidth(),
@@ -259,7 +266,7 @@ fun TrotTabContent(
                         fontSize = 22.sp
                     )
                     Text(
-                        text = "저장된 노래 ${libraryInfo.count}곡 · ${formatMegabytes(libraryInfo.totalBytes)} · 인터넷 없이 재생",
+                        text = labels.savedSummary(libraryInfo.count, formatMegabytes(libraryInfo.totalBytes)),
                         fontSize = 15.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 4.dp)
@@ -269,7 +276,7 @@ fun TrotTabContent(
 
             item(key = "hint") {
                 Text(
-                    text = "※ 노래를 꾹 누르면 애창곡 · 반복 · 듣지 않기 · 삭제",
+                    text = labels.hint,
                     fontSize = 15.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 2.dp, start = 4.dp, end = 4.dp)
@@ -279,9 +286,9 @@ fun TrotTabContent(
             item(key = "count") {
                 Text(
                     text = if (filtered.size == songs.size) {
-                        "전체 ${songs.size}곡"
+                        labels.countAll(songs.size)
                     } else {
-                        "찾은 노래 ${filtered.size}곡 / 전체 ${songs.size}곡"
+                        labels.countFiltered(filtered.size, songs.size)
                     },
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
@@ -293,7 +300,7 @@ fun TrotTabContent(
             if (filtered.isEmpty()) {
                 item(key = "empty_filter") {
                     Text(
-                        text = "찾는 노래가 없어요.\n검색어를 지우거나 '전체' 가수를 눌러 보세요.",
+                        text = labels.emptyFilter,
                         fontSize = 18.sp,
                         lineHeight = 26.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -307,6 +314,7 @@ fun TrotTabContent(
 
             items(filtered, key = { it.id }) { song ->
                 TrotSongRow(
+                    labels = labels,
                     song = song,
                     playing = song.id == currentSongId,
                     playingStatus = status,
@@ -328,9 +336,10 @@ fun TrotTabContent(
 
     val menuSong = songs.firstOrNull { it.id == menuSongId }
     if (menuSong != null) {
-        val repeatOneOnCurrent = playback.mode == PlaybackMode.TROT &&
+        val repeatOneOnCurrent = playback.mode == playbackMode &&
             playback.currentSongId == menuSong.id && playback.repeatOne
         SongActionDialog(
+            labels = labels,
             song = menuSong,
             isFavorite = menuSong.id in favoriteIds,
             isHidden = menuSong.id in hiddenIds,
@@ -372,9 +381,9 @@ fun TrotTabContent(
     }
 }
 
-/** 노래가 하나도 없을 때: 큰 `음악 내려받기` 버튼으로 안내 */
+/** 노래가 하나도 없을 때: 큰 `음악 내려받기`/`불경 내려받기` 버튼으로 안내 */
 @Composable
-private fun EmptyTrotState(modifier: Modifier, onOpenDownload: () -> Unit) {
+private fun EmptyTrotState(modifier: Modifier, labels: LibraryLabels, onOpenDownload: () -> Unit) {
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -391,21 +400,21 @@ private fun EmptyTrotState(modifier: Modifier, onOpenDownload: () -> Unit) {
             modifier = Modifier.size(72.dp)
         )
         Text(
-            text = "아직 저장된 노래가 없어요",
+            text = labels.emptyTitle,
             fontSize = 26.sp,
             fontWeight = FontWeight.ExtraBold,
             color = MaterialTheme.colorScheme.onBackground,
             textAlign = TextAlign.Center
         )
         Text(
-            text = "가족이 트로트 음악을 한 번 넣어 두면\n부모님은 큰 버튼 하나로 평생 듣는 노래를 들을 수 있어요.\n인터넷 없이도 재생되고 휴대폰 데이터도 쓰지 않아요.",
+            text = labels.emptyBody,
             fontSize = 18.sp,
             lineHeight = 27.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center
         )
         SeniorButton(
-            text = "음악 내려받기",
+            text = labels.downloadButton,
             iconRes = R.drawable.ic_download,
             onClick = onOpenDownload,
             modifier = Modifier.fillMaxWidth(),
@@ -413,7 +422,7 @@ private fun EmptyTrotState(modifier: Modifier, onOpenDownload: () -> Unit) {
             fontSize = 25.sp
         )
         Text(
-            text = "구글 드라이브 링크로 자동으로 받거나,\n휴대폰에 받아 둔 ZIP 파일을 그대로 넣을 수 있어요.",
+            text = labels.emptyHint,
             fontSize = 16.sp,
             lineHeight = 24.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -425,8 +434,9 @@ private fun EmptyTrotState(modifier: Modifier, onOpenDownload: () -> Unit) {
 /** 지금 듣는 노래 + 이전 / 재생·멈춤 / 다음 버튼 (위에 고정) */
 @Composable
 private fun TrotNowPlayingCard(
+    labels: LibraryLabels,
     playback: RadioUiState,
-    isTrot: Boolean,
+    isMine: Boolean,
     status: PlaybackStatus,
     onPlayPause: () -> Unit,
     onPrevious: () -> Unit,
@@ -435,8 +445,8 @@ private fun TrotNowPlayingCard(
     onToggleRepeatOne: () -> Unit
 ) {
     val shape = RoundedCornerShape(24.dp)
-    val hasSong = isTrot && playback.currentSongId != null
-    val title = if (hasSong) playback.currentSongTitle ?: "노래 제목 없음" else "노래를 골라 주세요"
+    val hasSong = isMine && playback.currentSongId != null
+    val title = if (hasSong) playback.currentSongTitle ?: labels.noTitle else labels.pickPrompt
     val artist = if (hasSong) playback.currentSongArtist.orEmpty() else ""
 
     Column(
@@ -450,7 +460,7 @@ private fun TrotNowPlayingCard(
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Text(
-            text = "지금 듣는 노래",
+            text = labels.nowPlayingLabel,
             fontSize = 14.sp,
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -473,7 +483,7 @@ private fun TrotNowPlayingCard(
             )
         } else if (hasSong) {
             Text(
-                text = "가수 정보 없음",
+                text = labels.artistUnknown,
                 fontSize = 17.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1
@@ -721,6 +731,7 @@ private fun ArtistChip(label: String, selected: Boolean, onClick: () -> Unit) {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun TrotSongRow(
+    labels: LibraryLabels,
     song: TrotSong,
     playing: Boolean,
     playingStatus: PlaybackStatus,
@@ -756,7 +767,7 @@ private fun TrotSongRow(
             .then(borderModifier)
             .combinedClickable(
                 role = Role.Button,
-                onLongClickLabel = "노래 메뉴 열기",
+                onLongClickLabel = labels.longPressLabel,
                 onLongClick = onLongClick,
                 onClick = onClick
             )
@@ -773,7 +784,7 @@ private fun TrotSongRow(
                         R.drawable.ic_music_note
                     }
                 ),
-                contentDescription = "지금 듣는 노래",
+                contentDescription = labels.nowPlayingLabel,
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(28.dp)
             )
@@ -791,7 +802,7 @@ private fun TrotSongRow(
                 maxLines = 2
             )
             Text(
-                text = song.artist.ifBlank { "가수 정보 없음" },
+                text = song.artist.ifBlank { labels.artistUnknown },
                 fontSize = 16.sp,
                 color = subColor,
                 maxLines = 1
@@ -804,7 +815,7 @@ private fun TrotSongRow(
                 ) {
                     if (isFavorite) {
                         SongBadge(
-                            text = "⭐ 애창곡",
+                            text = labels.favoriteBadge,
                             containerColor = RadioAmber,
                             contentColor = RadioOnAmber
                         )
@@ -879,6 +890,7 @@ private fun TrotPlayOptionButton(
 /** 노래를 꾹 눌렀을 때 뜨는 큰 메뉴 창 */
 @Composable
 private fun SongActionDialog(
+    labels: LibraryLabels,
     song: TrotSong,
     isFavorite: Boolean,
     isHidden: Boolean,
@@ -904,7 +916,7 @@ private fun SongActionDialog(
                     maxLines = 2
                 )
                 Text(
-                    text = song.artist.ifBlank { "가수 정보 없음" },
+                    text = song.artist.ifBlank { labels.artistUnknown },
                     fontSize = 17.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1
@@ -917,7 +929,7 @@ private fun SongActionDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 DialogActionButton(
-                    label = if (isFavorite) "☆ 애창곡 해제" else "⭐ 애창곡 등록",
+                    label = if (isFavorite) labels.favoriteRemove else labels.favoriteAdd,
                     containerColor = if (isFavorite) MaterialTheme.colorScheme.surfaceVariant else RadioAmber,
                     contentColor = if (isFavorite) MaterialTheme.colorScheme.onSurface else RadioOnAmber,
                     onClick = onToggleFavorite

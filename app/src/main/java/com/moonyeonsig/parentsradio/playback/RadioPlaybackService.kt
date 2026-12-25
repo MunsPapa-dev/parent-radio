@@ -19,6 +19,7 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.moonyeonsig.parentsradio.R
 import com.moonyeonsig.parentsradio.data.LastChannelStore
+import com.moonyeonsig.parentsradio.data.LibraryKind
 import com.moonyeonsig.parentsradio.data.RadioChannels
 import com.moonyeonsig.parentsradio.data.StreamResolveException
 import com.moonyeonsig.parentsradio.data.StreamUrlResolver
@@ -36,7 +37,7 @@ import java.io.File
 /**
  * 백그라운드 라디오·노래 재생을 담당하는 MediaSessionService.
  *
- * - ExoPlayer(Media3) 로 HLS 라디오 스트림과 휴대폰에 저장된 노래(트로트)를 재생하고,
+ * - ExoPlayer(Media3) 로 HLS 라디오 스트림과 휴대폰에 저장된 곡(트로트·불경)을 재생하고,
  *   MediaSession 을 서비스에 등록해 알림창·잠금 화면·이어폰 버튼으로 재생/멈춤을 조절할 수 있게 합니다.
  * - 화면(MainActivity)은 startService 로 아래 ACTION 들을 보내고,
  *   진행 상태는 [RadioStateStore] 의 StateFlow 로 받아 갑니다.
@@ -69,7 +70,7 @@ class RadioPlaybackService : MediaSessionService() {
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             val current = RadioStateStore.state.value
-            if (playbackState == Player.STATE_ENDED && current.mode != PlaybackMode.TROT) {
+            if (playbackState == Player.STATE_ENDED && !current.mode.isStoredSong) {
                 // 라디오는 실시간 방송이라 끝나면 연결이 끊긴 것 → 오류 안내
                 RadioStateStore.update {
                     it.copy(
@@ -77,7 +78,7 @@ class RadioPlaybackService : MediaSessionService() {
                         errorMessage = getString(R.string.error_stream_ended)
                     )
                 }
-            } else if (playbackState == Player.STATE_ENDED && current.mode == PlaybackMode.TROT) {
+            } else if (playbackState == Player.STATE_ENDED && current.mode.isStoredSong) {
                 // 노래 목록의 마지막 곡까지 다 들었음 → 멈춘 상태 (오류 아님)
                 refreshFromPlayer()
             } else {
@@ -298,8 +299,8 @@ class RadioPlaybackService : MediaSessionService() {
         val exoPlayer = player ?: return
         val state = RadioStateStore.state.value
 
-        // 저장된 노래(트로트)는 멈춘 자리에서 그대로 이어 듣는다.
-        if (state.mode == PlaybackMode.TROT) {
+        // 저장된 노래(트로트·불경)는 멈춘 자리에서 그대로 이어 듣는다.
+        if (state.mode.isStoredSong) {
             if (exoPlayer.currentMediaItem != null) {
                 if (exoPlayer.playbackState == Player.STATE_ENDED) {
                     // 목록 끝까지 다 들은 뒤 다시 재생 → 첫 곡부터
@@ -332,7 +333,7 @@ class RadioPlaybackService : MediaSessionService() {
     }
 
     // ---------------------------------------------------------------------
-    // 저장된 노래(트로트) 재생 제어
+    // 저장된 곡(트로트·불경) 재생 제어
     // ---------------------------------------------------------------------
 
     private fun handlePlayTrot(intent: Intent) {
@@ -342,7 +343,11 @@ class RadioPlaybackService : MediaSessionService() {
         val startIndex = intent.getIntExtra(EXTRA_TROT_INDEX, 0)
         val shuffle = intent.getBooleanExtra(EXTRA_TROT_SHUFFLE, false)
         val repeatOne = intent.getBooleanExtra(EXTRA_TROT_REPEAT_ONE, false)
-        playTrot(ids, titles, artists, startIndex, shuffle, repeatOne)
+        // 보관함 종류(트로트/불경)를 알려 주지 않는 예전 요청은 트로트로 본다.
+        val kind = intent.getStringExtra(EXTRA_LIBRARY_KIND)
+            ?.let { name -> runCatching { LibraryKind.valueOf(name) }.getOrNull() }
+            ?: LibraryKind.TROT
+        playTrot(ids, titles, artists, startIndex, shuffle, repeatOne, kind)
     }
 
     private fun playTrot(
@@ -351,7 +356,8 @@ class RadioPlaybackService : MediaSessionService() {
         artists: ArrayList<String>,
         startIndex: Int,
         shuffle: Boolean,
-        repeatOne: Boolean
+        repeatOne: Boolean,
+        kind: LibraryKind
     ) {
         val exoPlayer = player ?: return
         val count = ids.size
@@ -360,6 +366,13 @@ class RadioPlaybackService : MediaSessionService() {
         resolveJob?.cancel()
         resolveJob = null
         resolvingChannelId = null
+
+        val mode = if (kind == LibraryKind.BUDDHIST) PlaybackMode.BUDDHIST else PlaybackMode.TROT
+        val albumTitle = if (kind == LibraryKind.BUDDHIST) {
+            getString(R.string.album_title_buddhist)
+        } else {
+            getString(R.string.app_name)
+        }
 
         val index = startIndex.coerceIn(0, count - 1)
         val items = ArrayList<MediaItem>(count)
@@ -375,7 +388,7 @@ class RadioPlaybackService : MediaSessionService() {
                         MediaMetadata.Builder()
                             .setTitle(title)
                             .setArtist(artist)
-                            .setAlbumTitle(getString(R.string.app_name))
+                            .setAlbumTitle(albumTitle)
                             .build()
                     )
                     .build()
@@ -392,7 +405,7 @@ class RadioPlaybackService : MediaSessionService() {
         val first = items[index]
         RadioStateStore.update {
             it.copy(
-                mode = PlaybackMode.TROT,
+                mode = mode,
                 status = PlaybackStatus.LOADING,
                 errorMessage = null,
                 currentSongId = first.mediaId,
@@ -416,7 +429,7 @@ class RadioPlaybackService : MediaSessionService() {
     private fun skipToNext() {
         val exoPlayer = player ?: return
         val state = RadioStateStore.state.value
-        if (state.mode != PlaybackMode.TROT) return
+        if (!state.mode.isStoredSong) return
         if (exoPlayer.mediaItemCount == 0) return
         val wasActive = state.status == PlaybackStatus.PLAYING || state.status == PlaybackStatus.LOADING ||
             exoPlayer.playbackState == Player.STATE_ENDED
@@ -433,7 +446,7 @@ class RadioPlaybackService : MediaSessionService() {
     private fun skipToPrevious() {
         val exoPlayer = player ?: return
         val state = RadioStateStore.state.value
-        if (state.mode != PlaybackMode.TROT) return
+        if (!state.mode.isStoredSong) return
         if (exoPlayer.mediaItemCount == 0) return
         val wasActive = state.status == PlaybackStatus.PLAYING || state.status == PlaybackStatus.LOADING ||
             exoPlayer.playbackState == Player.STATE_ENDED
@@ -453,7 +466,7 @@ class RadioPlaybackService : MediaSessionService() {
     private fun seekTrotTo(positionMs: Long) {
         val exoPlayer = player ?: return
         val state = RadioStateStore.state.value
-        if (state.mode != PlaybackMode.TROT) return
+        if (!state.mode.isStoredSong) return
         val duration = exoPlayer.duration.takeIf { it > 0 && it != C.TIME_UNSET } ?: state.durationMs
         if (duration <= 0L) return
         val target = positionMs.coerceIn(0L, duration)
@@ -466,7 +479,7 @@ class RadioPlaybackService : MediaSessionService() {
     private fun setTrotRepeatOne(repeatOne: Boolean) {
         val exoPlayer = player ?: return
         val state = RadioStateStore.state.value
-        if (state.mode != PlaybackMode.TROT) return
+        if (!state.mode.isStoredSong) return
         exoPlayer.repeatMode = if (repeatOne) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
         RadioStateStore.update { it.copy(repeatOne = repeatOne) }
         refreshFromPlayer()
@@ -479,7 +492,7 @@ class RadioPlaybackService : MediaSessionService() {
     private fun removeTrotSong(songId: String) {
         val exoPlayer = player ?: return
         val state = RadioStateStore.state.value
-        if (state.mode != PlaybackMode.TROT) return
+        if (!state.mode.isStoredSong) return
 
         var index = -1
         for (i in 0 until exoPlayer.mediaItemCount) {
@@ -520,7 +533,7 @@ class RadioPlaybackService : MediaSessionService() {
                 delay(500L)
                 val exoPlayer = player ?: continue
                 val state = RadioStateStore.state.value
-                if (state.mode != PlaybackMode.TROT) continue
+                if (!state.mode.isStoredSong) continue
                 val duration = exoPlayer.duration.takeIf { it > 0 && it != C.TIME_UNSET } ?: state.durationMs
                 val position = exoPlayer.currentPosition.coerceAtLeast(0L)
                 if (state.positionMs != position || state.durationMs != duration) {
@@ -541,7 +554,7 @@ class RadioPlaybackService : MediaSessionService() {
 
         val current = RadioStateStore.state.value
 
-        if (current.mode == PlaybackMode.TROT) {
+        if (current.mode.isStoredSong) {
             refreshFromTrotPlayer(exoPlayer, current)
             return
         }
@@ -605,7 +618,15 @@ class RadioPlaybackService : MediaSessionService() {
             exoPlayer.playbackState == Player.STATE_BUFFERING && exoPlayer.playWhenReady -> PlaybackStatus.LOADING
             else -> PlaybackStatus.PAUSED
         }
-        val errorMessage = if (hasError) getString(R.string.error_trot_playback) else null
+        val errorMessage = if (hasError) {
+            if (current.mode == PlaybackMode.BUDDHIST) {
+                getString(R.string.error_buddhist_playback)
+            } else {
+                getString(R.string.error_trot_playback)
+            }
+        } else {
+            null
+        }
         val duration = exoPlayer.duration.takeIf { it > 0 && it != C.TIME_UNSET } ?: current.durationMs
         val position = exoPlayer.currentPosition.coerceAtLeast(0L)
         val index = exoPlayer.currentMediaItemIndex.coerceAtLeast(0)
@@ -696,6 +717,7 @@ class RadioPlaybackService : MediaSessionService() {
         const val EXTRA_TROT_SHUFFLE = "com.moonyeonsig.parentsradio.extra.TROT_SHUFFLE"
         const val EXTRA_POSITION_MS = "com.moonyeonsig.parentsradio.extra.POSITION_MS"
         const val EXTRA_TROT_REPEAT_ONE = "com.moonyeonsig.parentsradio.extra.TROT_REPEAT_ONE"
+        const val EXTRA_LIBRARY_KIND = "com.moonyeonsig.parentsradio.extra.LIBRARY_KIND"
         const val EXTRA_REPEAT_ONE = "com.moonyeonsig.parentsradio.extra.REPEAT_ONE"
         const val EXTRA_SONG_ID = "com.moonyeonsig.parentsradio.extra.SONG_ID"
 

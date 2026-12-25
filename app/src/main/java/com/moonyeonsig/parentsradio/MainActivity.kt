@@ -12,6 +12,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.core.content.ContextCompat
+import com.moonyeonsig.parentsradio.ui.BuddhistViewModel
 import com.moonyeonsig.parentsradio.ui.RadioScreen
 import com.moonyeonsig.parentsradio.ui.RadioViewModel
 import com.moonyeonsig.parentsradio.ui.TrotViewModel
@@ -22,6 +23,7 @@ class MainActivity : ComponentActivity() {
 
     private val viewModel: RadioViewModel by viewModels()
     private val trotViewModel: TrotViewModel by viewModels()
+    private val buddhistViewModel: BuddhistViewModel by viewModels()
     private val updateViewModel: UpdateViewModel by viewModels()
 
     private val notificationPermissionLauncher =
@@ -44,6 +46,7 @@ class MainActivity : ComponentActivity() {
                 RadioScreen(
                     viewModel = viewModel,
                     trotViewModel = trotViewModel,
+                    buddhistViewModel = buddhistViewModel,
                     updateViewModel = updateViewModel
                 )
             }
