@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -19,14 +18,22 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -67,6 +74,7 @@ fun TrotTabContent(
     onPlayPause: () -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
+    onSeekTo: (Long) -> Unit,
     onOpenDownload: () -> Unit,
     onSleepTimerSelected: (Int) -> Unit
 ) {
@@ -110,7 +118,8 @@ fun TrotTabContent(
             status = status,
             onPlayPause = onPlayPause,
             onPrevious = onPrevious,
-            onNext = onNext
+            onNext = onNext,
+            onSeekTo = onSeekTo
         )
 
         LazyColumn(
@@ -317,7 +326,8 @@ private fun TrotNowPlayingCard(
     status: PlaybackStatus,
     onPlayPause: () -> Unit,
     onPrevious: () -> Unit,
-    onNext: () -> Unit
+    onNext: () -> Unit,
+    onSeekTo: (Long) -> Unit
 ) {
     val shape = RoundedCornerShape(24.dp)
     val hasSong = isTrot && playback.currentSongId != null
@@ -368,8 +378,10 @@ private fun TrotNowPlayingCard(
         Spacer(modifier = Modifier.height(2.dp))
 
         TrotProgressRow(
+            songId = if (hasSong) playback.currentSongId else null,
             positionMs = if (hasSong) playback.positionMs else 0L,
-            durationMs = if (hasSong) playback.durationMs else 0L
+            durationMs = if (hasSong) playback.durationMs else 0L,
+            onSeekTo = onSeekTo
         )
 
         Spacer(modifier = Modifier.height(4.dp))
@@ -402,44 +414,80 @@ private fun TrotNowPlayingCard(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TrotProgressRow(positionMs: Long, durationMs: Long) {
-    val fraction = if (durationMs > 0L) {
-        (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
-    } else {
-        0f
-    }
-    val barShape = RoundedCornerShape(5.dp)
+private fun TrotProgressRow(
+    songId: String?,
+    positionMs: Long,
+    durationMs: Long,
+    onSeekTo: (Long) -> Unit
+) {
+    val enabled = durationMs > 0L
+    // 손가락으로 끌고 있는 동안에는 주기적으로 오는 재생 위치를 무시하고 미리보기 위치를 보여 준다.
+    var isDragging by remember(songId) { mutableStateOf(false) }
+    var dragPositionMs by remember(songId) { mutableFloatStateOf(0f) }
+
+    val shownPositionMs = if (isDragging) dragPositionMs.toLong() else positionMs
+    val sliderValue = if (enabled) shownPositionMs.coerceIn(0L, durationMs).toFloat() else 0f
+    val colors = SliderDefaults.colors(
+        thumbColor = MaterialTheme.colorScheme.primary,
+        activeTrackColor = MaterialTheme.colorScheme.primary,
+        inactiveTrackColor = MaterialTheme.colorScheme.outline,
+        disabledThumbColor = MaterialTheme.colorScheme.outline,
+        disabledActiveTrackColor = MaterialTheme.colorScheme.outlineVariant,
+        disabledInactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant
+    )
+
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(
-            text = formatPlayTime(positionMs),
-            fontSize = 15.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            text = formatPlayTime(shownPositionMs),
+            fontSize = 16.sp,
+            fontWeight = if (isDragging) FontWeight.Bold else FontWeight.Medium,
+            color = if (isDragging) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            }
         )
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .height(10.dp)
-                .clip(barShape)
-                .background(MaterialTheme.colorScheme.surfaceVariant)
-        ) {
-            if (fraction > 0f) {
+        Slider(
+            value = sliderValue,
+            onValueChange = { value ->
+                isDragging = true
+                dragPositionMs = value
+            },
+            modifier = Modifier.weight(1f),
+            enabled = enabled,
+            onValueChangeFinished = {
+                val target = dragPositionMs.toLong().coerceIn(0L, durationMs)
+                isDragging = false
+                onSeekTo(target)
+            },
+            colors = colors,
+            thumb = {
+                // 부모님이 손가락으로 잡기 쉽게 큰 동그란 손잡이(30dp)
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth(fraction)
-                        .fillMaxHeight()
-                        .clip(barShape)
-                        .background(MaterialTheme.colorScheme.primary)
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (enabled) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.outline
+                            }
+                        )
+                        .border(3.dp, MaterialTheme.colorScheme.surface, CircleShape)
                 )
-            }
-        }
+            },
+            valueRange = 0f..(if (enabled) durationMs.toFloat() else 1f)
+        )
         Text(
-            text = if (durationMs > 0L) formatPlayTime(durationMs) else "--:--",
-            fontSize = 15.sp,
+            text = if (enabled) formatPlayTime(durationMs) else "--:--",
+            fontSize = 16.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }

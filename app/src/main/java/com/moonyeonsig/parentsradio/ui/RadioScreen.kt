@@ -123,6 +123,7 @@ fun RadioScreen(
                     onPlayPause = trotViewModel::onTrotPlayPause,
                     onPrevious = trotViewModel::onTrotPrevious,
                     onNext = trotViewModel::onTrotNext,
+                    onSeekTo = trotViewModel::onTrotSeekTo,
                     onOpenDownload = trotViewModel::openDownloadDialog,
                     onSleepTimerSelected = viewModel::onSleepTimerSelected
                 )

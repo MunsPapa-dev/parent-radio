@@ -168,6 +168,7 @@ class RadioPlaybackService : MediaSessionService() {
                 ACTION_PLAY_TROT -> handlePlayTrot(intent)
                 ACTION_TROT_NEXT -> skipToNext()
                 ACTION_TROT_PREVIOUS -> skipToPrevious()
+                ACTION_TROT_SEEK -> seekTrotTo(intent.getLongExtra(EXTRA_POSITION_MS, 0L))
             }
         }
         return super.onStartCommand(intent, flags, startId)
@@ -438,6 +439,19 @@ class RadioPlaybackService : MediaSessionService() {
         refreshFromPlayer()
     }
 
+    /** 지금 듣는 노래를 사용자가 고른 위치(밀리초)로 옮긴다. */
+    private fun seekTrotTo(positionMs: Long) {
+        val exoPlayer = player ?: return
+        val state = RadioStateStore.state.value
+        if (state.mode != PlaybackMode.TROT) return
+        val duration = exoPlayer.duration.takeIf { it > 0 && it != C.TIME_UNSET } ?: state.durationMs
+        if (duration <= 0L) return
+        val target = positionMs.coerceIn(0L, duration)
+        exoPlayer.seekTo(target)
+        // 플레이어 위치가 바로 반영되기 전에 화면이 잠깐 되돌아가지 않도록 즉시 알려 준다.
+        RadioStateStore.update { it.copy(positionMs = target) }
+    }
+
     /** 노래 재생 중에는 0.5초마다 재생 위치와 길이를 갱신해 진행 막대를 움직인다. */
     private fun startPositionUpdates() {
         positionJob?.cancel()
@@ -588,6 +602,7 @@ class RadioPlaybackService : MediaSessionService() {
         const val ACTION_PLAY_TROT = "com.moonyeonsig.parentsradio.action.PLAY_TROT"
         const val ACTION_TROT_NEXT = "com.moonyeonsig.parentsradio.action.TROT_NEXT"
         const val ACTION_TROT_PREVIOUS = "com.moonyeonsig.parentsradio.action.TROT_PREVIOUS"
+        const val ACTION_TROT_SEEK = "com.moonyeonsig.parentsradio.action.TROT_SEEK"
 
         const val EXTRA_CHANNEL_ID = "com.moonyeonsig.parentsradio.extra.CHANNEL_ID"
         const val EXTRA_MINUTES = "com.moonyeonsig.parentsradio.extra.MINUTES"
@@ -596,6 +611,7 @@ class RadioPlaybackService : MediaSessionService() {
         const val EXTRA_TROT_ARTISTS = "com.moonyeonsig.parentsradio.extra.TROT_ARTISTS"
         const val EXTRA_TROT_INDEX = "com.moonyeonsig.parentsradio.extra.TROT_INDEX"
         const val EXTRA_TROT_SHUFFLE = "com.moonyeonsig.parentsradio.extra.TROT_SHUFFLE"
+        const val EXTRA_POSITION_MS = "com.moonyeonsig.parentsradio.extra.POSITION_MS"
 
         private const val SESSION_ID = "parents_radio"
     }

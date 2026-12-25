@@ -199,6 +199,19 @@ class TrotViewModel(application: Application) : AndroidViewModel(application) {
         sendServiceAction(RadioPlaybackService.ACTION_TROT_NEXT)
     }
 
+    /** 진행 바에서 고른 위치로 지금 듣는 노래를 옮긴다. */
+    fun onTrotSeekTo(positionMs: Long) {
+        val state = RadioStateStore.state.value
+        if (state.mode == PlaybackMode.TROT && state.durationMs > 0L) {
+            val target = positionMs.coerceIn(0L, state.durationMs)
+            // 서비스가 처리하기 전에 화면이 잠깐 되돌아가지 않도록 먼저 반영한다.
+            RadioStateStore.update { it.copy(positionMs = target) }
+        }
+        sendServiceAction(RadioPlaybackService.ACTION_TROT_SEEK) {
+            putExtra(RadioPlaybackService.EXTRA_POSITION_MS, positionMs)
+        }
+    }
+
     private fun playQueue(queue: List<TrotSong>, startIndex: Int, shuffle: Boolean) {
         if (queue.isEmpty()) return
         val ids = ArrayList<String>(queue.size)
