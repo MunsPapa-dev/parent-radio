@@ -12,8 +12,23 @@ android {
         applicationId = "com.moonyeonsig.parentsradio"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "1.1.2"
+        versionCode = 5
+        versionName = "1.1.3"
+    }
+
+    signingConfigs {
+        getByName("debug") {
+            // GitHub Actions가 캐시해 둔 debug 키스토어(~/.android/debug.keystore)로 서명한다.
+            // AGP 기본 경로 대신 캐시된 키를 명시적으로 지정해 빌드마다 같은 키로 서명되게 한다.
+            val home = System.getenv("HOME") ?: System.getProperty("user.home")
+            val cachedKeystore = file("$home/.android/debug.keystore")
+            if (cachedKeystore.exists()) {
+                storeFile = cachedKeystore
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
     }
 
     buildTypes {
